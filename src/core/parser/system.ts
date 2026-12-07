@@ -142,8 +142,12 @@ const OTHER =
   /mensagens tempor[áa]rias|fixou uma mensagem|conta comercial|pediu para entrar|toque para (?:saber|ver|mudar)|bloqueou este contato|desbloqueou este contato|esta conversa é com|grupo foi|comunidade/i;
 
 /** Reconhece uma linha de sistema; `null` se o texto não parece sistema. */
+/** Linhas de sistema são curtas; acima disso nem tentamos (evita custo quadrático das regras com `(.+?)`). */
+export const MAX_SYSTEM_LINE = 600;
+
 export function classifySystem(content: string): SystemMatch | null {
   const s = content.trim();
+  if (s.length > MAX_SYSTEM_LINE) return null;
   for (const rule of RULES) {
     const m = rule.re.exec(s);
     if (m) return rule.build(m);

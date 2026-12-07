@@ -49,7 +49,73 @@ function txtPriority(path: string): number {
   return 1;
 }
 
-async function readZip(bytes: Uint8Array): Promise<string> {
+/** Limites de leitura (bytes). Conversas exportadas sem mídia ficam muito abaixo disso. */
+export interface ReadLimits {
+  /** Tamanho máximo do arquivo enviado (`.txt` ou `.zip`). Padrão: 1 GB. */
+  maxFileBytes?: number;
+  /** Tamanho máximo do texto da conversa, já descompactado. Padrão: 200 MB. */
+  maxTextBytes?: number;
+}
+
+export const DEFAULT_MAX_FILE_BYTES = 1024 * 1024 * 1024;
+export const DEFAULT_MAX_TEXT_BYTES = 200 * 1024 * 1024;
+
+/** Tamanho declarado no zip (campo interno do JSZip; pode ser falso, por isso o fluxo também é limitado). */
+function declaredSize(entry: JSZip.JSZipObject): number {
+  const size = (entry as unknown as { _data?: { uncompressedSize?: unknown } })._data?.uncompressedSize;
+  return typeof size === 'number' && Number.isFinite(size) ? size : 0;
+}
+
+/** `internalStream` existe no JSZip 3, mas não está nos tipos publicados. */
+type StreamableEntry = { internalStream(type: 'uint8array'): JSZip.JSZipStreamHelper<Uint8Array> };
+
+/** Descompacta em fluxo e para assim que passar do limite (protege contra "zip bomb"). */
+function inflateWithLimit(entry: JSZip.JSZipObject, maxBytes: number): Promise<Uint8Array> {
+  if (declaredSize(entry) > maxBytes) return Promise.reject(new ParseError('too_large'));
+  return new Promise((resolve, reject) => {
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    let done = false;
+    let stream: JSZip.JSZipStreamHelper<Uint8Array>;
+    try {
+      stream = (entry as unknown as StreamableEntry).internalStream('uint8array');
+    } catch {
+      reject(new ParseError('invalid_zip'));
+      return;
+    }
+    stream
+      .on('data', (chunk) => {
+        if (done) return;
+        total += chunk.length;
+        if (total > maxBytes) {
+          done = true;
+          stream.pause();
+          reject(new ParseError('too_large'));
+          return;
+        }
+        chunks.push(chunk);
+      })
+      .on('error', () => {
+        if (done) return;
+        done = true;
+        reject(new ParseError('invalid_zip'));
+      })
+      .on('end', () => {
+        if (done) return;
+        done = true;
+        const out = new Uint8Array(total);
+        let offset = 0;
+        for (const c of chunks) {
+          out.set(c, offset);
+          offset += c.length;
+        }
+        resolve(out);
+      })
+      .resume();
+  });
+}
+
+async function readZip(bytes: Uint8Array, maxTextBytes: number): Promise<string> {
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(bytes);
@@ -57,44 +123,44 @@ async function readZip(bytes: Uint8Array): Promise<string> {
     throw new ParseError('invalid_zip');
   }
 
+  // Melhor candidato: maior prioridade; empate → maior tamanho declarado (a conversa costuma ser o
+  // maior .txt). Só esse é descompactado.
+  let chosen: JSZip.JSZipObject | null = null;
   let best = 0;
-  let candidates: JSZip.JSZipObject[] = [];
+  let bestSize = -1;
   zip.forEach((path, entry) => {
     if (entry.dir) return;
     const p = txtPriority(path);
-    if (p > best) {
+    if (p === 0) return;
+    const size = declaredSize(entry);
+    if (p > best || (p === best && size > bestSize)) {
+      chosen = entry;
       best = p;
-      candidates = [entry];
-    } else if (p === best && p > 0) {
-      candidates.push(entry);
+      bestSize = size;
     }
   });
-  if (candidates.length === 0) throw new ParseError('zip_without_txt');
-
-  // Empate: fica o maior texto (a conversa costuma ser o maior .txt).
-  let chosen = '';
-  for (const entry of candidates) {
-    let data: Uint8Array;
-    try {
-      data = await entry.async('uint8array');
-    } catch {
-      throw new ParseError('invalid_zip');
-    }
-    const text = decodeText(data);
-    if (text.length > chosen.length) chosen = text;
-  }
-  return chosen;
+  if (chosen === null) throw new ParseError('zip_without_txt');
+  return decodeText(await inflateWithLimit(chosen, maxTextBytes));
 }
 
 /**
  * Lê o arquivo exportado (`.txt` ou `.zip`). O zip é reconhecido pela assinatura, não pela extensão.
- * Lança `ParseError` (`empty`, `invalid_zip`, `zip_without_txt`) com mensagem em pt-BR.
+ * Lança `ParseError` (`empty`, `too_large`, `invalid_zip`, `zip_without_txt`) com mensagem em pt-BR.
  */
-export async function readExport(file: ExportFile): Promise<ExportText> {
+export async function readExport(file: ExportFile, limits: ReadLimits = {}): Promise<ExportText> {
+  const maxFileBytes = limits.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
+  const maxTextBytes = limits.maxTextBytes ?? DEFAULT_MAX_TEXT_BYTES;
   const sourceName = file.name ?? '';
   if (file.size === 0) throw new ParseError('empty');
+  if (file.size > maxFileBytes) throw new ParseError('too_large');
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const text = isZip(bytes) ? await readZip(bytes) : decodeText(bytes);
+  let text: string;
+  if (isZip(bytes)) {
+    text = await readZip(bytes, maxTextBytes);
+  } else {
+    if (bytes.length > maxTextBytes) throw new ParseError('too_large');
+    text = decodeText(bytes);
+  }
   if (text.trim() === '') throw new ParseError('empty');
   return { text, sourceName };
 }

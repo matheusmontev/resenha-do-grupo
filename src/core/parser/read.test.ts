@@ -112,6 +112,36 @@ describe('readExport: .zip', () => {
     await expectReadError(named(['PK\x03\x04 isso não é um zip'], 'falso.zip'), 'invalid_zip');
   });
 
+  it('texto descompactado acima do limite → too_large (sem descompactar tudo)', async () => {
+    const big = await zipBlob({ '_chat.txt': CHAT.repeat(1000) });
+    await expect(readExport(big, { maxTextBytes: 10_000 })).rejects.toMatchObject({ code: 'too_large' });
+    await expect(readExport(big, { maxTextBytes: 1_000_000 })).resolves.toMatchObject({
+      text: CHAT.repeat(1000),
+    });
+  });
+
+  it('tamanho declarado falso no zip ainda é barrado durante a descompactação', async () => {
+    const zip = await JSZip.loadAsync(
+      await (await zipBlob({ '_chat.txt': CHAT.repeat(1000) })).arrayBuffer(),
+    );
+    const entry = zip.file('_chat.txt');
+    expect(entry).not.toBeNull();
+    (entry as unknown as { _data: { uncompressedSize: number } })._data.uncompressedSize = 1;
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    await expect(readExport(named([bytes.slice().buffer]), { maxTextBytes: 10_000 })).rejects.toMatchObject({
+      code: 'too_large',
+    });
+  });
+
+  it('arquivo maior que o limite → too_large antes de ler', async () => {
+    await expect(readExport(named([CHAT], 'grande.txt'), { maxFileBytes: 10 })).rejects.toMatchObject({
+      code: 'too_large',
+    });
+    await expect(readExport(named([CHAT], 'grande.txt'), { maxTextBytes: 10 })).rejects.toMatchObject({
+      code: 'too_large',
+    });
+  });
+
   it('zip com .txt vazio → empty', async () => {
     await expectReadError(await zipBlob({ '_chat.txt': '' }), 'empty');
   });

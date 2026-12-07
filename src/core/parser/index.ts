@@ -8,5 +8,6 @@ export type { ParseErrorCode } from './errors.ts';
 export { parseChat } from './parse.ts';
 export type { ParseOptions } from './parse.ts';
 export { readExport } from './read.ts';
-export type { ExportFile, ExportText } from './read.ts';
+export { DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_TEXT_BYTES } from './read.ts';
+export type { ExportFile, ExportText, ReadLimits } from './read.ts';
 export { titleFromFileName } from './title.ts';

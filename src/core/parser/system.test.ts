@@ -65,6 +65,10 @@ describe('classifySystem', () => {
     expect(classifySystem('kkkkkk')).toBeNull();
   });
 
+  it('linha acima do limite não é sistema', () => {
+    expect(classifySystem(`${'Ana '.repeat(200)}saiu`)).toBeNull();
+  });
+
   it('linha muito longa não trava (sem backtracking catastrófico)', () => {
     const long = 'a '.repeat(20000);
     const t0 = performance.now();

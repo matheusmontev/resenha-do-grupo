@@ -1,6 +1,7 @@
 /** Motivos pelos quais um arquivo pode ser recusado pelo leitor/parser. */
 export type ParseErrorCode =
   | 'empty'
+  | 'too_large'
   | 'invalid_zip'
   | 'zip_without_txt'
   | 'unsupported_format'
@@ -11,6 +12,8 @@ export type ParseErrorCode =
 export const PARSE_ERROR_MESSAGES: Readonly<Record<ParseErrorCode, string>> = {
   empty:
     'Esse arquivo está vazio. Exporte a conversa de novo pelo WhatsApp (Mais opções → Exportar conversa) e envie o arquivo gerado.',
+  too_large:
+    'Esse arquivo é grande demais para abrir aqui. Exporte a conversa de novo escolhendo "Sem mídia" e envie o arquivo gerado.',
   invalid_zip:
     'Não conseguimos abrir esse .zip: ele parece estar corrompido ou incompleto. Exporte a conversa de novo e envie o arquivo sem alterar.',
   zip_without_txt:
