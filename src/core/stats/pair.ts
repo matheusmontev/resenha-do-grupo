@@ -12,7 +12,7 @@ const B = '(?:^|[^\\p{L}])';
 const E = '(?![\\p{L}])';
 
 /** "bom dia", "bom diaaa", "bomdia", "bm dia", "bom diiia", "bons dias", "bon dia". */
-const GOOD_MORNING_RE = new RegExp(`${B}bo*m+s?\\s*di+a+s?${E}`, 'u');
+const GOOD_MORNING_RE = new RegExp(`${B}bo*[mn]+s?\\s*di+a+s?${E}`, 'u');
 
 /** "boa noite", "boaa noitee", "boanoite", "boa noitinha", "boas noites". */
 const GOOD_NIGHT_RE = new RegExp(`${B}bo*a+s?\\s*noi+t(?:e+|inha)s?${E}`, 'u');
