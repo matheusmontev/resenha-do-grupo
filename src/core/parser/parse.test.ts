@@ -1,0 +1,469 @@
+import { describe, expect, it } from 'vitest';
+import android12h from '../../../tests/fixtures/android-12h.txt?raw';
+import androidMidia from '../../../tests/fixtures/android-com-midia.txt?raw';
+import androidGrupo from '../../../tests/fixtures/android-grupo.txt?raw';
+import dataMesPrimeiro from '../../../tests/fixtures/data-mes-primeiro.txt?raw';
+import duplaAndroid from '../../../tests/fixtures/dupla-android.txt?raw';
+import duplaIphone from '../../../tests/fixtures/dupla-iphone.txt?raw';
+import inglesAndroid from '../../../tests/fixtures/ingles-android.txt?raw';
+import iphone12h from '../../../tests/fixtures/iphone-12h.txt?raw';
+import iphoneGrupo from '../../../tests/fixtures/iphone-grupo.txt?raw';
+import lixoNoInicio from '../../../tests/fixtures/lixo-no-inicio.txt?raw';
+import naoEConversa from '../../../tests/fixtures/nao-e-conversa.txt?raw';
+import umaPessoa from '../../../tests/fixtures/uma-pessoa.txt?raw';
+import type { ParsedChat } from '../types.ts';
+import { PARSE_ERROR_MESSAGES, ParseError } from './errors.ts';
+import type { ParseErrorCode } from './errors.ts';
+import { parseChat } from './parse.ts';
+import { checkParsedChat } from './test-helpers.ts';
+
+const LRM = String.fromCharCode(0x200e);
+const NNBSP = String.fromCharCode(0x202f);
+const NBSP = String.fromCharCode(0xa0);
+
+function utc(y: number, mo: number, d: number, h = 0, mi = 0, s = 0): number {
+  return Date.UTC(y, mo - 1, d, h, mi, s);
+}
+
+function parseOk(text: string, sourceName?: string): ParsedChat {
+  const chat = parseChat(text, sourceName === undefined ? {} : { sourceName });
+  expect(checkParsedChat(chat)).toEqual([]);
+  return chat;
+}
+
+function expectParseError(fn: () => unknown, code: ParseErrorCode): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (e) {
+    caught = e;
+  }
+  expect(caught).toBeInstanceOf(ParseError);
+  expect((caught as ParseError).code).toBe(code);
+  expect((caught as ParseError).message).toBe(PARSE_ERROR_MESSAGES[code]);
+}
+
+describe('Android, 24 h, ano com 4 dígitos (grupo)', () => {
+  const chat = parseOk(androidGrupo, 'Conversa do WhatsApp com Turma do Café.txt');
+  const phone = '+55 21 90000-1234';
+
+  it('detecta plataforma, grupo e título pelo nome do arquivo', () => {
+    expect(chat.platform).toBe('android');
+    expect(chat.isGroup).toBe(true);
+    expect(chat.title).toBe('Turma do Café');
+    expect(chat.warnings).toEqual([]);
+  });
+
+  it('participantes ordenados por mensagens e sem caracteres invisíveis no telefone', () => {
+    expect(chat.participants).toEqual(['Ana Lima', 'Bruno', 'Carla 🌻', phone, 'Davi']);
+    expect(chat.messages).toHaveLength(14);
+  });
+
+  it('timestamps como horário de parede em UTC', () => {
+    const first = chat.messages[0];
+    expect(first?.ts).toBe(utc(2026, 3, 1, 9, 2));
+    expect(first?.text).toBe('Bom dia, turma! ☕');
+    expect(new Date(first?.ts ?? 0).getUTCHours()).toBe(9);
+  });
+
+  it('une linhas de continuação com \\n', () => {
+    const carla = chat.messages.find((m) => m.author === 'Carla 🌻');
+    expect(carla?.text).toBe('Oi gente!\nPrimeira linha extra\nSegunda linha extra');
+  });
+
+  it('mantém ":" dentro do texto e autor-telefone', () => {
+    const msg = chat.messages.find((m) => m.author === phone);
+    expect(msg?.text).toBe('Horário: 10:30, local: padaria');
+  });
+
+  it('classifica mídia oculta, apagadas, editadas, localização, enquete, contato e visualização única', () => {
+    const kinds = chat.messages.map((m) => m.kind);
+    expect(kinds).toEqual([
+      'text',
+      'text',
+      'text',
+      'text',
+      'media_other',
+      'deleted',
+      'text',
+      'location',
+      'poll',
+      'contact',
+      'text',
+      'deleted',
+      'text',
+      'view_once',
+    ]);
+    const edited = chat.messages.find((m) => m.edited);
+    expect(edited?.text).toBe('chego às 10');
+    expect(chat.messages.filter((m) => m.edited)).toHaveLength(1);
+    const poll = chat.messages.find((m) => m.kind === 'poll');
+    expect(poll?.text).toBe('');
+  });
+
+  it('mensagem vazia vira texto vazio', () => {
+    const empty = chat.messages.filter((m) => m.author === 'Carla 🌻' && m.text === '' && m.kind === 'text');
+    expect(empty).toHaveLength(1);
+  });
+
+  it('eventos de sistema com tipo, autor e alvo, na ordem do arquivo', () => {
+    const summary = chat.events.map((e) => [e.kind, e.actor ?? null, e.target ?? null]);
+    expect(summary).toEqual([
+      ['encryption_notice', null, null],
+      ['created', 'Ana Lima', null],
+      ['added', 'Ana Lima', 'Bruno'],
+      ['added', 'Ana Lima', 'Carla 🌻'],
+      ['added', 'Ana Lima', phone],
+      ['renamed', 'Ana Lima', null],
+      ['icon_changed', 'Ana Lima', null],
+      ['description_changed', 'Ana Lima', null],
+      ['joined', 'Davi', null],
+      ['left', 'Davi', null],
+      ['removed', 'Ana Lima', 'Bruno'],
+      ['admin_changed', null, 'Ana Lima'],
+      ['security_code_changed', 'Carla 🌻', null],
+      ['number_changed', 'Bruno', null],
+      ['admin_changed', 'Ana Lima', null],
+      ['other', null, null],
+    ]);
+    expect(chat.events[1]?.raw).toBe('Ana Lima criou o grupo "Turma do Café"');
+  });
+
+  it('sem nome de arquivo, o título vem do último "mudou o nome"', () => {
+    expect(parseOk(androidGrupo).title).toBe('Café & Prosa');
+  });
+
+  it('CRLF dá o mesmo resultado que LF', () => {
+    expect(
+      parseOk(androidGrupo.replaceAll('\n', '\r\n'), 'Conversa do WhatsApp com Turma do Café.txt'),
+    ).toEqual(chat);
+  });
+
+  it('é determinístico', () => {
+    expect(parseOk(androidGrupo, 'Conversa do WhatsApp com Turma do Café.txt')).toEqual(chat);
+  });
+});
+
+describe('Android, 12 h, ano com 2 dígitos', () => {
+  const chat = parseOk(android12h);
+
+  it('converte AM/PM, a.m./p.m. e espaços especiais', () => {
+    expect(chat.messages.map((m) => m.ts)).toEqual([
+      utc(2026, 8, 15, 9, 5),
+      utc(2026, 8, 15, 12, 0),
+      utc(2026, 8, 15, 0, 30),
+      utc(2026, 8, 15, 13, 15),
+      utc(2026, 8, 15, 23, 59),
+      utc(2026, 8, 16, 7, 0),
+    ]);
+    expect(chat.messages.at(-1)?.kind).toBe('media_other');
+    expect(chat.isGroup).toBe(false);
+    expect(chat.participants).toEqual(['Fernanda', 'Gustavo']);
+  });
+});
+
+describe('Android com mídia anexada', () => {
+  const chat = parseOk(androidMidia);
+
+  it('classifica pela extensão e pelo prefixo do arquivo, sem levar a legenda para o texto', () => {
+    expect(chat.messages.map((m) => m.kind)).toEqual([
+      'image',
+      'video',
+      'audio',
+      'sticker',
+      'document',
+      'contact',
+      'gif',
+      'audio',
+      'text',
+    ]);
+    expect(chat.messages[0]?.text).toBe('');
+    expect(chat.messages.at(-1)?.text).toBe('que delícia, manda mais');
+  });
+});
+
+describe('iPhone, 24 h com segundos (grupo)', () => {
+  const chat = parseOk(iphoneGrupo, 'WhatsApp Chat - Vôlei de Quinta.zip');
+
+  it('detecta plataforma e título', () => {
+    expect(chat.platform).toBe('ios');
+    expect(chat.isGroup).toBe(true);
+    expect(chat.title).toBe('Vôlei de Quinta');
+    expect(chat.warnings).toEqual([]);
+  });
+
+  it('não conta o nome do grupo (que assina as linhas de sistema) como participante', () => {
+    expect(chat.participants).toEqual(['Joana', 'Kauã', 'Lia']);
+  });
+
+  it('lê segundos e une continuações', () => {
+    const kaua = chat.messages.find((m) => m.author === 'Kauã');
+    expect(kaua?.ts).toBe(utc(2026, 4, 1, 8, 1, 45));
+    expect(kaua?.text).toBe('bora!!\npartiu');
+  });
+
+  it('classifica mídia omitida por tipo, apagadas, editadas, localização, enquete', () => {
+    const kinds = chat.messages.map((m) => [m.author, m.kind]);
+    expect(kinds).toEqual([
+      ['Joana', 'text'],
+      ['Kauã', 'text'],
+      ['Lia', 'image'],
+      ['Kauã', 'video'],
+      ['Joana', 'audio'],
+      ['Lia', 'sticker'],
+      ['Kauã', 'gif'],
+      ['Joana', 'document'],
+      ['Lia', 'contact'],
+      ['Kauã', 'deleted'],
+      ['Joana', 'deleted'],
+      ['Lia', 'location'],
+      ['Joana', 'poll'],
+      ['Kauã', 'text'],
+      ['Joana', 'text'],
+    ]);
+    const edited = chat.messages.filter((m) => m.edited);
+    expect(edited.map((m) => m.text)).toEqual(['chego 19h']);
+    expect(chat.messages.at(-1)?.text).toBe('até quinta: 19h na quadra');
+  });
+
+  it('linhas de sistema (com U+200E) viram eventos, inclusive chamadas e linhas desconhecidas', () => {
+    const summary = chat.events.map((e) => [e.kind, e.actor ?? null, e.target ?? null]);
+    expect(summary).toEqual([
+      ['encryption_notice', null, null],
+      ['created', 'Joana', null],
+      ['added', 'Joana', 'você'],
+      ['added', 'Joana', 'Kauã'],
+      ['added', 'Joana', 'Lia'],
+      ['other', 'Lia', null],
+      ['renamed', 'Joana', null],
+      ['icon_changed', 'Joana', null],
+      ['left', 'Lia', null],
+      ['other', null, null],
+    ]);
+    expect(chat.events.at(-1)?.raw).toBe('Uma linha de sistema que ainda não conhecemos');
+    expect(chat.events.some((e) => e.raw.includes(LRM))).toBe(false);
+  });
+
+  it('sem nome de arquivo, o título vem do último nome do grupo', () => {
+    expect(parseOk(iphoneGrupo).title).toBe('Vôlei de Quinta 🏐');
+  });
+
+  it('CRLF dá o mesmo resultado', () => {
+    expect(parseOk(iphoneGrupo.replaceAll('\n', '\r\n'), 'WhatsApp Chat - Vôlei de Quinta.zip')).toEqual(
+      chat,
+    );
+  });
+});
+
+describe('iPhone, 12 h sem segundos, ano com 2 dígitos', () => {
+  it('converte AM/PM com U+202F', () => {
+    const chat = parseOk(iphone12h);
+    expect(chat.platform).toBe('ios');
+    expect(chat.messages.map((m) => m.ts)).toEqual([
+      utc(2026, 9, 20, 9, 5),
+      utc(2026, 9, 20, 12, 15),
+      utc(2026, 9, 20, 0, 1),
+      utc(2026, 9, 20, 23, 30),
+    ]);
+  });
+});
+
+describe('conversa a dois', () => {
+  it('Android: isGroup false e aviso de criptografia como evento', () => {
+    const chat = parseOk(duplaAndroid, 'Conversa do WhatsApp com Paula.txt');
+    expect(chat.isGroup).toBe(false);
+    expect(chat.participants).toEqual(['Otávio', 'Paula']);
+    expect(chat.title).toBe('Paula');
+    expect(chat.events.map((e) => e.kind)).toEqual(['encryption_notice']);
+  });
+
+  it('iPhone: aviso atribuído à pessoa não vira mensagem; chamada vira evento', () => {
+    const chat = parseOk(duplaIphone);
+    expect(chat.isGroup).toBe(false);
+    expect(chat.messages).toHaveLength(2);
+    expect(chat.events.map((e) => e.kind)).toEqual(['encryption_notice', 'other']);
+    expect(chat.events[1]?.actor).toBe('Otávio');
+    expect(chat.title).toBeUndefined();
+  });
+
+  it('dupla com evento de grupo é grupo (D2)', () => {
+    const text = duplaAndroid + '02/02/2026 08:00 - Otávio mudou a descrição do grupo\n';
+    expect(parseOk(text).isGroup).toBe(true);
+  });
+});
+
+describe('erros', () => {
+  it('texto vazio ou só espaços → empty', () => {
+    expectParseError(() => parseChat(''), 'empty');
+    expectParseError(() => parseChat('  \n\r\n\t '), 'empty');
+    expectParseError(() => parseChat(`${LRM}\n`), 'empty');
+  });
+
+  it('nada reconhecido → unsupported_format', () => {
+    expectParseError(() => parseChat(naoEConversa), 'unsupported_format');
+  });
+
+  it('maior parte do arquivo não reconhecida → unsupported_format', () => {
+    const junk = Array.from({ length: 10 }, (_, i) => `linha ${i}`).join('\n');
+    expectParseError(
+      () => parseChat(`${junk}\n01/01/2026 10:00 - Ana: oi\n01/01/2026 10:01 - Bia: oi`),
+      'unsupported_format',
+    );
+  });
+
+  it('marcadores em inglês → unsupported_language', () => {
+    expectParseError(() => parseChat(inglesAndroid), 'unsupported_language');
+  });
+
+  it('data com mês > 12 (mm/dd) → unsupported_language', () => {
+    expectParseError(() => parseChat(dataMesPrimeiro), 'unsupported_language');
+  });
+
+  it('menos de 2 autores → too_few_participants', () => {
+    expectParseError(() => parseChat(umaPessoa), 'too_few_participants');
+    expectParseError(
+      () => parseChat('01/01/2026 10:00 - Ana saiu\n01/01/2026 10:00 - Bia saiu'),
+      'too_few_participants',
+    );
+  });
+
+  it('mensagens em pt-BR prontas para mostrar', () => {
+    expect(new ParseError('unsupported_language').message).toMatch(
+      /^Por enquanto só entendemos exportações em português/,
+    );
+    expect(new ParseError('empty').name).toBe('ParseError');
+    expect(new ParseError('empty')).toBeInstanceOf(Error);
+  });
+});
+
+describe('avisos não fatais', () => {
+  it('conta linhas antes da 1ª mensagem e linhas soltas depois de eventos', () => {
+    const chat = parseOk(lixoNoInicio);
+    expect(chat.warnings).toEqual([
+      'Ignoramos 2 linhas do começo do arquivo que não pareciam mensagem.',
+      'Ignoramos 1 linha solta que não parecia fazer parte de nenhuma mensagem.',
+    ]);
+    expect(chat.messages.map((m) => m.text)).toEqual(['oi', 'olá', 'tchau']);
+  });
+});
+
+describe('casos de borda', () => {
+  const base = '01/01/2026 10:00 - Ana: oi\n01/01/2026 10:01 - Bia: oi\n';
+
+  it('BOM no começo e caracteres invisíveis no autor', () => {
+    const text = `${String.fromCharCode(0xfeff)}01/01/2026 10:00 - ${LRM}Ana${String.fromCharCode(0x2069)}: oi\n01/01/2026 10:01 - Bia${NBSP}Souza: oi`;
+    expect(parseOk(text).participants).toEqual(['Ana', 'Bia Souza']);
+  });
+
+  it('linha em branco no meio da mensagem é mantida; linhas em branco no fim são ignoradas', () => {
+    const chat = parseOk(`01/01/2026 10:00 - Ana: a\n\nb\n01/01/2026 10:01 - Bia: c\n\n\n`);
+    expect(chat.messages.map((m) => m.text)).toEqual(['a\n\nb', 'c']);
+  });
+
+  it('data impossível vira continuação (não cabeçalho)', () => {
+    const chat = parseOk(`${base}31/02/2026 10:00 - Ana: não existe`);
+    expect(chat.messages.at(-1)?.text).toBe('oi\n31/02/2026 10:00 - Ana: não existe');
+  });
+
+  it('hora inválida vira continuação', () => {
+    const chat = parseOk(`${base}01/01/2026 25:00 - Ana: hora errada\n01/01/2026 13:00 PM - Ana: 13 PM`);
+    expect(chat.messages).toHaveLength(2);
+  });
+
+  it('29/02 só em ano bissexto', () => {
+    expect(parseOk(`29/02/2028 10:00 - Ana: bissexto\n29/02/2028 10:01 - Bia: sim`).messages).toHaveLength(2);
+    const chat = parseOk(`${base}29/02/2027 10:00 - Ana: não`);
+    expect(chat.messages).toHaveLength(2);
+  });
+
+  it('cabeçalho de iPhone dentro de conversa Android é texto', () => {
+    const chat = parseOk(`${base}[01/01/2026, 10:02:00] Ana: colado`);
+    expect(chat.messages.at(-1)?.text).toBe('oi\n[01/01/2026, 10:02:00] Ana: colado');
+  });
+
+  it('nome com aspas em linha sem ":" é sistema; nome normal com ":" no texto é mensagem', () => {
+    const chat = parseOk(`${base}01/01/2026 10:02 - Ana mudou o nome do grupo de "A: B" para "C: D"`);
+    expect(chat.events.map((e) => e.kind)).toEqual(['renamed']);
+    expect(chat.title).toBe('C: D');
+    expect(chat.isGroup).toBe(true);
+  });
+
+  it('linha de sistema desconhecida sem autor vira evento other', () => {
+    const chat = parseOk(`${base}01/01/2026 10:02 - Algo misterioso aconteceu`);
+    expect(chat.events).toEqual([
+      { ts: utc(2026, 1, 1, 10, 2), kind: 'other', raw: 'Algo misterioso aconteceu' },
+    ]);
+  });
+
+  it('desempate de participantes por nome (pt-BR)', () => {
+    const chat = parseOk(
+      '01/01/2026 10:00 - Érica: a\n01/01/2026 10:01 - Eduardo: b\n01/01/2026 10:02 - Zeca: c',
+    );
+    expect(chat.participants).toEqual(['Eduardo', 'Érica', 'Zeca']);
+    expect(chat.isGroup).toBe(true);
+  });
+
+  it('espaços especiais no horário do Android', () => {
+    const chat = parseOk(`01/01/26 3:00${NNBSP}PM - Ana: a\n01/01/26 3:01${NBSP}PM - Bia: b`);
+    expect(chat.messages.map((m) => new Date(m.ts).getUTCHours())).toEqual([15, 15]);
+  });
+
+  it('um marcador em inglês no meio de uma exportação em português não recusa a conversa', () => {
+    const chat = parseOk(
+      `${base}01/01/2026 10:02 - Ana: <Mídia oculta>\n01/01/2026 10:03 - Bia: <Media omitted>`,
+    );
+    expect(chat.messages).toHaveLength(4);
+  });
+
+  it('mensagem editada com marcador sozinho na última linha', () => {
+    const chat = parseOk(
+      `01/01/2026 10:00 - Ana: linha 1\nlinha 2 <Mensagem editada>\n01/01/2026 10:01 - Bia: b`,
+    );
+    expect(chat.messages[0]).toMatchObject({ text: 'linha 1\nlinha 2', edited: true });
+  });
+
+  it('separador com travessão (–) no Android', () => {
+    const chat = parseOk('01/01/2026 10:00 – Ana: a\n01/01/2026 10:01 – Bia: b');
+    expect(chat.participants).toEqual(['Ana', 'Bia']);
+  });
+
+  it('data com vírgula no Android', () => {
+    const chat = parseOk('01/01/2026, 10:00 - Ana: a\n01/01/2026, 10:01 - Bia: b');
+    expect(chat.messages[1]?.ts).toBe(utc(2026, 1, 1, 10, 1));
+  });
+});
+
+describe('progresso', () => {
+  it('vai de 0 a 1, crescente, no máximo ~100 chamadas', () => {
+    const lines: string[] = [];
+    for (let i = 0; i < 5000; i++) lines.push(`01/01/2026 10:00 - ${i % 2 === 0 ? 'Ana' : 'Bia'}: msg ${i}`);
+    const calls: number[] = [];
+    parseChat(lines.join('\n'), { onProgress: (f) => calls.push(f) });
+    expect(calls[0]).toBe(0);
+    expect(calls.at(-1)).toBe(1);
+    expect(calls.length).toBeLessThanOrEqual(102);
+    expect(calls.length).toBeGreaterThan(10);
+    for (let i = 1; i < calls.length; i++) expect(calls[i]).toBeGreaterThanOrEqual(calls[i - 1] ?? 0);
+  });
+
+  it('arquivo pequeno também termina em 1', () => {
+    const calls: number[] = [];
+    parseChat('01/01/2026 10:00 - Ana: a\n01/01/2026 10:01 - Bia: b', { onProgress: (f) => calls.push(f) });
+    expect(calls).toEqual([0, 0.5, 1]);
+  });
+});
+
+describe('linhas de sistema com ":" no Android', () => {
+  it('"mudou a descrição do grupo para: …" é sistema, não mensagem de um autor estranho', () => {
+    const chat = parseChat(
+      '01/01/2026 10:00 - Ana: oi\n01/01/2026 10:01 - Bia: oi\n01/01/2026 10:02 - Ana mudou a descrição do grupo para: regras: sem spam',
+    );
+    expect(chat.participants).toEqual(['Ana', 'Bia']);
+    expect(chat.events.map((e) => [e.kind, e.actor])).toEqual([['description_changed', 'Ana']]);
+  });
+
+  it('nome com verbo, mas linha que não é sistema, continua sendo mensagem', () => {
+    const chat = parseChat('01/01/2026 10:00 - Zé que saiu: oi\n01/01/2026 10:01 - Bia: oi');
+    expect(chat.participants).toEqual(['Bia', 'Zé que saiu']);
+  });
+});

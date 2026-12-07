@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { classifySystem, splitNames } from './system.ts';
+
+describe('classifySystem', () => {
+  it.each([
+    [
+      'As mensagens e as ligações são protegidas com a criptografia de ponta a ponta.',
+      { kind: 'encryption_notice' },
+    ],
+    [
+      'As mensagens enviadas para este grupo agora estão protegidas com criptografia de ponta a ponta.',
+      { kind: 'encryption_notice' },
+    ],
+    ['Você criou o grupo "Amigos"', { kind: 'created', actor: 'Você', groupName: 'Amigos' }],
+    ['Ana criou o grupo “Amigos”', { kind: 'created', actor: 'Ana', groupName: 'Amigos' }],
+    ['Ana criou este grupo', { kind: 'created', actor: 'Ana' }],
+    ['Ana adicionou você', { kind: 'added', actor: 'Ana', targets: ['você'] }],
+    ['Ana adicionou Bia, Caio e Davi', { kind: 'added', actor: 'Ana', targets: ['Bia', 'Caio', 'Davi'] }],
+    ['Você foi adicionado(a)', { kind: 'added', targets: ['Você'] }],
+    ['Bia foi adicionada por Ana', { kind: 'added', actor: 'Ana', targets: ['Bia'] }],
+    ['Ana removeu Bia', { kind: 'removed', actor: 'Ana', targets: ['Bia'] }],
+    ['Bia foi removida', { kind: 'removed', targets: ['Bia'] }],
+    ['Bia entrou usando o link de convite deste grupo', { kind: 'joined', actor: 'Bia' }],
+    ['Bia entrou', { kind: 'joined', actor: 'Bia' }],
+    ['Bia saiu', { kind: 'left', actor: 'Bia' }],
+    ['Bia saiu do grupo', { kind: 'left', actor: 'Bia' }],
+    ['Ana mudou o nome do grupo de "A" para "B"', { kind: 'renamed', actor: 'Ana', groupName: 'B' }],
+    ['Ana alterou o nome do grupo para “B”', { kind: 'renamed', actor: 'Ana', groupName: 'B' }],
+    ['Ana mudou o assunto de "A" para "B"', { kind: 'renamed', actor: 'Ana', groupName: 'B' }],
+    ['Ana mudou o nome do grupo', { kind: 'renamed', actor: 'Ana' }],
+    ['Ana mudou a imagem deste grupo', { kind: 'icon_changed', actor: 'Ana' }],
+    ['Ana apagou a foto do grupo', { kind: 'icon_changed', actor: 'Ana' }],
+    ['Ana removeu o ícone do grupo', { kind: 'icon_changed', actor: 'Ana' }],
+    ['Ana mudou a descrição do grupo', { kind: 'description_changed', actor: 'Ana' }],
+    ['Ana apagou a descrição do grupo', { kind: 'description_changed', actor: 'Ana' }],
+    ['Ana mudou as configurações do grupo para permitir…', { kind: 'admin_changed', actor: 'Ana' }],
+    ['Bia agora é admin', { kind: 'admin_changed', targets: ['Bia'] }],
+    ['Você agora é um admin', { kind: 'admin_changed', targets: ['Você'] }],
+    ['Bia não é mais admin', { kind: 'admin_changed', targets: ['Bia'] }],
+    [
+      'O código de segurança de Bia mudou. Toque para saber mais.',
+      { kind: 'security_code_changed', actor: 'Bia' },
+    ],
+    ['Seu código de segurança com Bia mudou.', { kind: 'security_code_changed', actor: 'Bia' }],
+    [
+      'Bia mudou o número de telefone para um novo número. Toque para enviar uma mensagem.',
+      { kind: 'number_changed', actor: 'Bia' },
+    ],
+    [
+      '+55 21 90000-0001 mudou para +55 21 90000-0002',
+      {
+        kind: 'number_changed',
+        actor: '+55 21 90000-0001',
+        targets: ['+55 21 90000-0002'],
+      },
+    ],
+    ['Ana ativou as mensagens temporárias.', { kind: 'other' }],
+    ['Ana fixou uma mensagem', { kind: 'other' }],
+  ])('%s', (input, expected) => {
+    expect(classifySystem(input)).toEqual(expected);
+  });
+
+  it('texto comum não é sistema', () => {
+    expect(classifySystem('vamos sair hoje?')).toBeNull();
+    expect(classifySystem('kkkkkk')).toBeNull();
+  });
+
+  it('linha muito longa não trava (sem backtracking catastrófico)', () => {
+    const long = 'a '.repeat(20000);
+    const t0 = performance.now();
+    classifySystem(long);
+    classifySystem(`${long} adicionou ${long}`);
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
+});
+
+describe('splitNames', () => {
+  it('separa por vírgula e "e"', () => {
+    expect(splitNames('Bia')).toEqual(['Bia']);
+    expect(splitNames('Bia e Caio')).toEqual(['Bia', 'Caio']);
+    expect(splitNames('Bia, Caio, Davi e Eva')).toEqual(['Bia', 'Caio', 'Davi', 'Eva']);
+  });
+});
