@@ -68,7 +68,9 @@ export function analyzeText(text: string): TextAnalysis {
   let words = 0;
   let laugh = false;
   const keys: string[] = [];
-  for (const match of text.matchAll(TOKEN_RE)) {
+  // Laço com `exec` em vez de `matchAll` (que clona a expressão a cada chamada): é o trecho mais quente.
+  TOKEN_RE.lastIndex = 0;
+  for (let match = TOKEN_RE.exec(text); match; match = TOKEN_RE.exec(text)) {
     words++;
     const token = match[3];
     if (token === undefined) continue; // link ou menção
@@ -77,7 +79,8 @@ export function analyzeText(text: string): TextAnalysis {
       laugh = true;
       continue;
     }
-    if (ONLY_DIGITS_RE.test(key) || STOPWORDS.has(key) || letterCount(key) < 3) continue;
+    // Filtros do mais barato ao mais caro (menos de 3 code units ⇒ menos de 3 letras).
+    if (key.length < 3 || STOPWORDS.has(key) || ONLY_DIGITS_RE.test(key) || letterCount(key) < 3) continue;
     keys.push(key);
   }
   return { words, keys, laugh };
