@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ParseError } from './errors.ts';
 import type { ParseErrorCode } from './errors.ts';
 import { parseChat } from './parse.ts';
-import { decodeText, readExport } from './read.ts';
+import { crc32, decodeText, readExport } from './read.ts';
 import type { ExportFile } from './read.ts';
 
 const CHAT = '01/01/2026 10:00 - Ana: oi\n01/01/2026 10:01 - Bia: olá\n';
@@ -34,7 +34,7 @@ async function expectReadError(file: ExportFile, code: ParseErrorCode): Promise<
 describe('readExport: .txt', () => {
   it('lê UTF-8 e devolve o nome do arquivo', async () => {
     const file = new File([CHAT], 'Conversa do WhatsApp com Ana.txt');
-    await expect(readExport(file)).resolves.toEqual({
+    await expect(readExport(file)).resolves.toMatchObject({
       text: CHAT,
       sourceName: 'Conversa do WhatsApp com Ana.txt',
     });
@@ -46,7 +46,12 @@ describe('readExport: .txt', () => {
   });
 
   it('Blob sem nome → sourceName vazio', async () => {
-    await expect(readExport(named([CHAT]))).resolves.toEqual({ text: CHAT, sourceName: '' });
+    await expect(readExport(named([CHAT]))).resolves.toMatchObject({
+      text: CHAT,
+      sourceName: '',
+      encoding: 'utf-8',
+      warnings: [],
+    });
   });
 
   it('arquivo vazio ou só com espaços → empty', async () => {
@@ -66,7 +71,7 @@ describe('readExport: .txt', () => {
 describe('readExport: .zip', () => {
   it('detecta zip pela assinatura mesmo com extensão .txt', async () => {
     const file = await zipBlob({ '_chat.txt': CHAT }, 'disfarcado.txt');
-    await expect(readExport(file)).resolves.toEqual({ text: CHAT, sourceName: 'disfarcado.txt' });
+    await expect(readExport(file)).resolves.toMatchObject({ text: CHAT, sourceName: 'disfarcado.txt' });
   });
 
   it('iPhone: prefere _chat.txt entre vários arquivos', async () => {
@@ -147,8 +152,102 @@ describe('readExport: .zip', () => {
   });
 });
 
-describe('decodeText', () => {
-  it('bytes inválidos viram U+FFFD em vez de erro', () => {
-    expect(decodeText(new Uint8Array([0x6f, 0x69, 0xff]))).toBe('oi' + String.fromCharCode(0xfffd));
+// ---------------------------------------------------------------------------
+// Ciclo 2
+// ---------------------------------------------------------------------------
+
+/** Bytes Latin-1 (Windows-1252) de um texto que só usa caracteres até U+00FF. */
+function latin1(text: string): Uint8Array {
+  return Uint8Array.from(text, (ch) => ch.charCodeAt(0));
+}
+
+describe('decodeText (P3)', () => {
+  it('UTF-8 válido → utf-8', () => {
+    const bytes = new TextEncoder().encode('João: <Mídia oculta>');
+    expect(decodeText(bytes)).toEqual({ text: 'João: <Mídia oculta>', encoding: 'utf-8' });
+  });
+
+  it('bytes que não são UTF-8 → Windows-1252, sem U+FFFD', () => {
+    const decoded = decodeText(latin1('João: áudio ocultado'));
+    expect(decoded).toEqual({ text: 'João: áudio ocultado', encoding: 'windows-1252' });
+    expect(decoded.text.includes(String.fromCharCode(0xfffd))).toBe(false);
+  });
+});
+
+describe('readExport: codificação (P3)', () => {
+  it('arquivo Latin-1: acentos preservados, aviso, e o parser classifica os marcadores', async () => {
+    const text =
+      '01/01/2026 10:00 - João: <Mídia oculta>\n01/01/2026 10:01 - Ana: Você apagou esta mensagem\n';
+    const read = await readExport(named([latin1(text).buffer as ArrayBuffer], 'conversa.txt'));
+    expect(read.encoding).toBe('windows-1252');
+    expect(read.warnings).toHaveLength(1);
+    expect(read.warnings[0]).toMatch(/não estava em UTF-8/);
+    const chat = parseChat(read.text, { sourceName: read.sourceName, warnings: read.warnings });
+    expect(chat.participants).toEqual(['Ana', 'João']);
+    expect(chat.messages.map((m) => m.kind)).toEqual(['media_other', 'deleted']);
+    expect(chat.warnings).toEqual(read.warnings);
+  });
+
+  it('Latin-1 dentro do zip também é detectado', async () => {
+    const text = '01/01/2026 10:00 - João: oi\n01/01/2026 10:01 - Ana: olá\n';
+    const read = await readExport(await zipBlob({ '_chat.txt': latin1(text) }));
+    expect(read).toMatchObject({ text, encoding: 'windows-1252' });
+  });
+});
+
+describe('readExport: escolha do .txt no zip (item 10)', () => {
+  it('_chat.txt vazio não esconde a conversa de verdade', async () => {
+    const file = await zipBlob({ '_chat.txt': '', 'Conversa do WhatsApp com Ana.txt': CHAT });
+    expect((await readExport(file)).text).toBe(CHAT);
+  });
+
+  it('entre .txt sem nome conhecido, prefere o que parece conversa, mesmo menor', async () => {
+    const file = await zipBlob({
+      'anotacoes.txt': 'notas soltas sem data '.repeat(20),
+      'conversa.txt': CHAT,
+    });
+    expect((await readExport(file)).text).toBe(CHAT);
+  });
+
+  it('nenhum .txt parece conversa: devolve o primeiro não vazio (o parser explica o erro)', async () => {
+    const file = await zipBlob({ 'a.txt': 'curto', 'b.txt': 'um texto um pouco maior' });
+    const read = await readExport(file);
+    expect(read.text).toBe('um texto um pouco maior');
+    expect(() => parseChat(read.text)).toThrow(ParseError);
+  });
+
+  it('todos os .txt vazios → empty', async () => {
+    await expectReadError(await zipBlob({ '_chat.txt': '  ', 'outro.txt': '' }), 'empty');
+  });
+});
+
+describe('readExport: zip inválido (itens 16 e 17)', () => {
+  it('nome .zip sem a assinatura PK → invalid_zip; .txt com o mesmo conteúdo segue para o parser', async () => {
+    const good = new Uint8Array(await (await zipBlob({ '_chat.txt': CHAT })).arrayBuffer());
+    const broken = good.slice();
+    broken[0] = 0;
+    broken[1] = 0;
+    await expectReadError(named([broken.buffer], 'WhatsApp Chat - Teste.zip'), 'invalid_zip');
+    await expect(readExport(named([CHAT], 'Conversa.txt'))).resolves.toMatchObject({ text: CHAT });
+  });
+
+  it('byte trocado no conteúdo (CRC32 não confere) → invalid_zip', async () => {
+    const zip = new JSZip();
+    zip.file('_chat.txt', CHAT, { compression: 'STORE' });
+    const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' });
+    const at = new TextDecoder('latin1').decode(bytes).indexOf('Ana: oi');
+    expect(at).toBeGreaterThan(0);
+    const tampered = bytes.slice();
+    tampered[at] = 'E'.charCodeAt(0);
+    await expectReadError(named([tampered.buffer], 'x.zip'), 'invalid_zip');
+    // Sem alteração, o mesmo zip STORE é lido normalmente.
+    await expect(readExport(named([bytes.slice().buffer], 'x.zip'))).resolves.toMatchObject({ text: CHAT });
+  });
+});
+
+describe('crc32', () => {
+  it('confere com valores conhecidos', () => {
+    expect(crc32(new TextEncoder().encode(''))).toBe(0);
+    expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926);
   });
 });

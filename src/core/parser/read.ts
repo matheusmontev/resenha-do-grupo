@@ -1,15 +1,46 @@
 import JSZip from 'jszip';
 import { ParseError } from './errors.ts';
+import { detectPlatform } from './header.ts';
+import { hasSpecialChars, isBlank, normalizeSpaces, stripLeadingBidi } from './text.ts';
+
+/** Codificação em que o texto foi lido. */
+export type TextEncoding = 'utf-8' | 'utf-16le' | 'utf-16be' | 'windows-1252';
 
 /** Texto da conversa e nome do arquivo de origem. */
 export interface ExportText {
   text: string;
   /** Nome do arquivo enviado (o `.zip`, se for zip); vazio se o `Blob` não tiver nome. */
   sourceName: string;
+  /** Codificação usada para ler o texto. */
+  encoding: TextEncoding;
+  /**
+   * Avisos da leitura, em pt-BR (ex.: arquivo fora de UTF-8). Repasse para
+   * `parseChat(text, { warnings })` para que apareçam em `ParsedChat.warnings`.
+   */
+  warnings: string[];
 }
 
 /** Arquivo recebido do usuário (`File` no navegador; `Blob` com `name` opcional no Worker e nos testes). */
 export type ExportFile = Blob & { name?: string };
+
+/** Limites de leitura (bytes). Conversas exportadas sem mídia ficam muito abaixo disso. */
+export interface ReadLimits {
+  /** Tamanho máximo do arquivo enviado (`.txt` ou `.zip`). Padrão: 1 GB. */
+  maxFileBytes?: number;
+  /** Tamanho máximo do texto da conversa, já descompactado. Padrão: 200 MB. */
+  maxTextBytes?: number;
+}
+
+export const DEFAULT_MAX_FILE_BYTES = 1024 * 1024 * 1024;
+export const DEFAULT_MAX_TEXT_BYTES = 200 * 1024 * 1024;
+
+/** Quantos `.txt` do zip testar, no máximo, até achar um que pareça conversa. */
+const MAX_ZIP_CANDIDATES = 10;
+/** Quantas linhas do começo olhar para decidir se um texto parece conversa do WhatsApp. */
+const SAMPLE_LINES = 200;
+
+export const LATIN1_WARNING =
+  'O arquivo não estava em UTF-8, então lemos como Windows-1252 (Latin-1). Se algum acento aparecer estranho, exporte a conversa de novo pelo WhatsApp.';
 
 function isZip(bytes: Uint8Array): boolean {
   // "PK\x03\x04" (zip com arquivos) ou "PK\x05\x06" (zip vazio).
@@ -21,16 +52,42 @@ function isZip(bytes: Uint8Array): boolean {
   );
 }
 
-/** Decodifica o texto: UTF-8 (sem BOM) ou UTF-16 quando houver BOM de UTF-16. */
-export function decodeText(bytes: Uint8Array): string {
+/** Texto decodificado e a codificação usada. */
+export interface DecodedText {
+  text: string;
+  encoding: TextEncoding;
+}
+
+/**
+ * Decodifica o texto: UTF-16 quando houver BOM de UTF-16; senão UTF-8 estrito (BOM removido). Se os bytes
+ * não forem UTF-8 válido, lê como Windows-1252 (P3): acentos nunca viram U+FFFD em silêncio.
+ */
+export function decodeText(bytes: Uint8Array): DecodedText {
   if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
-    return new TextDecoder('utf-16le').decode(bytes);
+    return { text: new TextDecoder('utf-16le').decode(bytes), encoding: 'utf-16le' };
   }
   if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
-    return new TextDecoder('utf-16be').decode(bytes);
+    return { text: new TextDecoder('utf-16be').decode(bytes), encoding: 'utf-16be' };
   }
-  // `TextDecoder` já descarta o BOM de UTF-8; bytes inválidos viram U+FFFD em vez de erro.
-  return new TextDecoder('utf-8').decode(bytes);
+  try {
+    return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), encoding: 'utf-8' };
+  } catch {
+    return { text: new TextDecoder('windows-1252').decode(bytes), encoding: 'windows-1252' };
+  }
+}
+
+/** `true` se alguma das primeiras linhas tem cabeçalho de data/hora válido do WhatsApp. */
+export function looksLikeChat(text: string): boolean {
+  let start = 0;
+  for (let n = 0; n < SAMPLE_LINES && start < text.length; n++) {
+    let end = text.indexOf('\n', start);
+    if (end < 0) end = text.length;
+    const raw = text.slice(start, end).replace(/\r$/, '');
+    const line = hasSpecialChars(raw) ? stripLeadingBidi(normalizeSpaces(raw)) : raw;
+    if (detectPlatform(line) !== null) return true;
+    start = end + 1;
+  }
+  return false;
 }
 
 function baseName(path: string): string {
@@ -49,25 +106,42 @@ function txtPriority(path: string): number {
   return 1;
 }
 
-/** Limites de leitura (bytes). Conversas exportadas sem mídia ficam muito abaixo disso. */
-export interface ReadLimits {
-  /** Tamanho máximo do arquivo enviado (`.txt` ou `.zip`). Padrão: 1 GB. */
-  maxFileBytes?: number;
-  /** Tamanho máximo do texto da conversa, já descompactado. Padrão: 200 MB. */
-  maxTextBytes?: number;
-}
+/** Campos internos do JSZip (não estão nos tipos publicados). */
+type EntryInternals = {
+  _data?: { uncompressedSize?: unknown; crc32?: unknown };
+  internalStream(type: 'uint8array'): JSZip.JSZipStreamHelper<Uint8Array>;
+};
 
-export const DEFAULT_MAX_FILE_BYTES = 1024 * 1024 * 1024;
-export const DEFAULT_MAX_TEXT_BYTES = 200 * 1024 * 1024;
-
-/** Tamanho declarado no zip (campo interno do JSZip; pode ser falso, por isso o fluxo também é limitado). */
+/** Tamanho declarado no zip (pode ser falso, por isso o fluxo também é limitado). */
 function declaredSize(entry: JSZip.JSZipObject): number {
-  const size = (entry as unknown as { _data?: { uncompressedSize?: unknown } })._data?.uncompressedSize;
+  const size = (entry as unknown as EntryInternals)._data?.uncompressedSize;
   return typeof size === 'number' && Number.isFinite(size) ? size : 0;
 }
 
-/** `internalStream` existe no JSZip 3, mas não está nos tipos publicados. */
-type StreamableEntry = { internalStream(type: 'uint8array'): JSZip.JSZipStreamHelper<Uint8Array> };
+/** CRC32 declarado no zip; `null` se o JSZip não expuser. */
+function declaredCrc(entry: JSZip.JSZipObject): number | null {
+  const crc = (entry as unknown as EntryInternals)._data?.crc32;
+  return typeof crc === 'number' && Number.isFinite(crc) ? crc >>> 0 : null;
+}
+
+let crcTable: Uint32Array | null = null;
+
+/** CRC32 (o mesmo do formato zip). */
+export function crc32(bytes: Uint8Array): number {
+  if (crcTable === null) {
+    crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      crcTable[n] = c >>> 0;
+    }
+  }
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    crc = (crcTable[(crc ^ (bytes[i] ?? 0)) & 0xff] ?? 0) ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
 
 /** Descompacta em fluxo e para assim que passar do limite (protege contra "zip bomb"). */
 function inflateWithLimit(entry: JSZip.JSZipObject, maxBytes: number): Promise<Uint8Array> {
@@ -78,7 +152,7 @@ function inflateWithLimit(entry: JSZip.JSZipObject, maxBytes: number): Promise<U
     let done = false;
     let stream: JSZip.JSZipStreamHelper<Uint8Array>;
     try {
-      stream = (entry as unknown as StreamableEntry).internalStream('uint8array');
+      stream = (entry as unknown as EntryInternals).internalStream('uint8array');
     } catch {
       reject(new ParseError('invalid_zip'));
       return;
@@ -115,7 +189,7 @@ function inflateWithLimit(entry: JSZip.JSZipObject, maxBytes: number): Promise<U
   });
 }
 
-async function readZip(bytes: Uint8Array, maxTextBytes: number): Promise<string> {
+async function readZip(bytes: Uint8Array, maxTextBytes: number): Promise<DecodedText> {
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(bytes);
@@ -123,28 +197,37 @@ async function readZip(bytes: Uint8Array, maxTextBytes: number): Promise<string>
     throw new ParseError('invalid_zip');
   }
 
-  // Melhor candidato: maior prioridade; empate → maior tamanho declarado (a conversa costuma ser o
-  // maior .txt). Só esse é descompactado.
-  let chosen: JSZip.JSZipObject | null = null;
-  let best = 0;
-  let bestSize = -1;
+  // Candidatos: maior prioridade primeiro; empate → maior tamanho declarado (a conversa costuma ser o
+  // maior .txt). Testa um por vez e fica com o primeiro que não está vazio e parece conversa.
+  const candidates: { entry: JSZip.JSZipObject; priority: number; size: number }[] = [];
   zip.forEach((path, entry) => {
     if (entry.dir) return;
-    const p = txtPriority(path);
-    if (p === 0) return;
-    const size = declaredSize(entry);
-    if (p > best || (p === best && size > bestSize)) {
-      chosen = entry;
-      best = p;
-      bestSize = size;
-    }
+    const priority = txtPriority(path);
+    if (priority > 0) candidates.push({ entry, priority, size: declaredSize(entry) });
   });
-  if (chosen === null) throw new ParseError('zip_without_txt');
-  return decodeText(await inflateWithLimit(chosen, maxTextBytes));
+  if (candidates.length === 0) throw new ParseError('zip_without_txt');
+  candidates.sort((a, b) => b.priority - a.priority || b.size - a.size);
+
+  let fallback: DecodedText | null = null;
+  let budget = 2 * maxTextBytes;
+  for (const { entry } of candidates.slice(0, MAX_ZIP_CANDIDATES)) {
+    const data = await inflateWithLimit(entry, Math.min(maxTextBytes, budget));
+    budget -= data.length;
+    // Integridade: o JSZip confere o tamanho, mas não o CRC32 no modo em fluxo; conferimos aqui.
+    const crc = declaredCrc(entry);
+    if (crc !== null && crc32(data) !== crc) throw new ParseError('invalid_zip');
+    const decoded = decodeText(data);
+    if (isBlank(decoded.text)) continue;
+    if (looksLikeChat(decoded.text)) return decoded;
+    fallback ??= decoded;
+  }
+  // Nenhum parece conversa: devolve o primeiro não vazio (o parser explica o erro) ou vazio.
+  return fallback ?? { text: '', encoding: 'utf-8' };
 }
 
 /**
- * Lê o arquivo exportado (`.txt` ou `.zip`). O zip é reconhecido pela assinatura, não pela extensão.
+ * Lê o arquivo exportado (`.txt` ou `.zip`). O zip é reconhecido pela assinatura; um arquivo com nome
+ * `.zip` sem a assinatura é tratado como zip corrompido.
  * Lança `ParseError` (`empty`, `too_large`, `invalid_zip`, `zip_without_txt`) com mensagem em pt-BR.
  */
 export async function readExport(file: ExportFile, limits: ReadLimits = {}): Promise<ExportText> {
@@ -154,13 +237,17 @@ export async function readExport(file: ExportFile, limits: ReadLimits = {}): Pro
   if (file.size === 0) throw new ParseError('empty');
   if (file.size > maxFileBytes) throw new ParseError('too_large');
   const bytes = new Uint8Array(await file.arrayBuffer());
-  let text: string;
+
+  let decoded: DecodedText;
   if (isZip(bytes)) {
-    text = await readZip(bytes, maxTextBytes);
+    decoded = await readZip(bytes, maxTextBytes);
+  } else if (/\.zip$/i.test(sourceName)) {
+    throw new ParseError('invalid_zip');
   } else {
     if (bytes.length > maxTextBytes) throw new ParseError('too_large');
-    text = decodeText(bytes);
+    decoded = decodeText(bytes);
   }
-  if (text.trim() === '') throw new ParseError('empty');
-  return { text, sourceName };
+  if (isBlank(decoded.text)) throw new ParseError('empty');
+  const warnings = decoded.encoding === 'windows-1252' ? [LATIN1_WARNING] : [];
+  return { text: decoded.text, sourceName, encoding: decoded.encoding, warnings };
 }

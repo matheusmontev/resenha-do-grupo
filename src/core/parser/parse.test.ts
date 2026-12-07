@@ -25,6 +25,9 @@ function utc(y: number, mo: number, d: number, h = 0, mi = 0, s = 0): number {
   return Date.UTC(y, mo - 1, d, h, mi, s);
 }
 
+const REORDERED =
+  'Algumas mensagens estavam fora de ordem no arquivo; colocamos tudo em ordem de data e hora.';
+
 function parseOk(text: string, sourceName?: string): ParsedChat {
   const chat = parseChat(text, sourceName === undefined ? {} : { sourceName });
   expect(checkParsedChat(chat)).toEqual([]);
@@ -124,7 +127,7 @@ describe('Android, 24 h, ano com 4 dígitos (grupo)', () => {
       ['security_code_changed', 'Carla 🌻', null],
       ['number_changed', 'Bruno', null],
       ['admin_changed', 'Ana Lima', null],
-      ['other', null, null],
+      ['other', 'Ana Lima', null],
     ]);
     expect(chat.events[1]?.raw).toBe('Ana Lima criou o grupo "Turma do Café"');
   });
@@ -147,11 +150,11 @@ describe('Android, 24 h, ano com 4 dígitos (grupo)', () => {
 describe('Android, 12 h, ano com 2 dígitos', () => {
   const chat = parseOk(android12h);
 
-  it('converte AM/PM, a.m./p.m. e espaços especiais', () => {
+  it('converte AM/PM, a.m./p.m. e espaços especiais (e reordena: 12:30 AM vem antes, P1)', () => {
     expect(chat.messages.map((m) => m.ts)).toEqual([
+      utc(2026, 8, 15, 0, 30),
       utc(2026, 8, 15, 9, 5),
       utc(2026, 8, 15, 12, 0),
-      utc(2026, 8, 15, 0, 30),
       utc(2026, 8, 15, 13, 15),
       utc(2026, 8, 15, 23, 59),
       utc(2026, 8, 16, 7, 0),
@@ -159,6 +162,7 @@ describe('Android, 12 h, ano com 2 dígitos', () => {
     expect(chat.messages.at(-1)?.kind).toBe('media_other');
     expect(chat.isGroup).toBe(false);
     expect(chat.participants).toEqual(['Fernanda', 'Gustavo']);
+    expect(chat.warnings).toEqual([REORDERED]);
   });
 });
 
@@ -260,11 +264,13 @@ describe('iPhone, 12 h sem segundos, ano com 2 dígitos', () => {
     const chat = parseOk(iphone12h);
     expect(chat.platform).toBe('ios');
     expect(chat.messages.map((m) => m.ts)).toEqual([
+      utc(2026, 9, 20, 0, 1),
       utc(2026, 9, 20, 9, 5),
       utc(2026, 9, 20, 12, 15),
-      utc(2026, 9, 20, 0, 1),
       utc(2026, 9, 20, 23, 30),
     ]);
+    expect(chat.messages[0]?.text).toBe('insônia');
+    expect(chat.warnings).toEqual([REORDERED]);
   });
 });
 
@@ -337,13 +343,11 @@ describe('erros', () => {
 });
 
 describe('avisos não fatais', () => {
-  it('conta linhas antes da 1ª mensagem e linhas soltas depois de eventos', () => {
+  it('conta linhas antes da 1ª mensagem; linha depois de evento vai para o raw do evento (item 9)', () => {
     const chat = parseOk(lixoNoInicio);
-    expect(chat.warnings).toEqual([
-      'Ignoramos 2 linhas do começo do arquivo que não pareciam mensagem.',
-      'Ignoramos 1 linha solta que não parecia fazer parte de nenhuma mensagem.',
-    ]);
+    expect(chat.warnings).toEqual(['Ignoramos 2 linhas do começo do arquivo que não pareciam mensagem.']);
     expect(chat.messages.map((m) => m.text)).toEqual(['oi', 'olá', 'tchau']);
+    expect(chat.events[0]?.raw.split('\n')).toEqual(['Vitor saiu', 'linha perdida depois de um evento']);
   });
 });
 
@@ -449,7 +453,9 @@ describe('progresso', () => {
   it('arquivo pequeno também termina em 1', () => {
     const calls: number[] = [];
     parseChat('01/01/2026 10:00 - Ana: a\n01/01/2026 10:01 - Bia: b', { onProgress: (f) => calls.push(f) });
-    expect(calls).toEqual([0, 0.5, 1]);
+    expect(calls[0]).toBe(0);
+    expect(calls.at(-1)).toBe(1);
+    expect(calls.length).toBeLessThanOrEqual(102);
   });
 });
 
@@ -462,8 +468,24 @@ describe('linhas de sistema com ":" no Android', () => {
     expect(chat.events.map((e) => [e.kind, e.actor])).toEqual([['description_changed', 'Ana']]);
   });
 
-  it('nome com verbo, mas linha que não é sistema, continua sendo mensagem', () => {
-    const chat = parseChat('01/01/2026 10:00 - Zé que saiu: oi\n01/01/2026 10:01 - Bia: oi');
-    expect(chat.participants).toEqual(['Bia', 'Zé que saiu']);
+  it('verbo de sistema no CORPO da mensagem continua sendo mensagem', () => {
+    const chat = parseOk(
+      '01/01/2026 10:00 - Ana: Bia adicionou Caio e mudou o nome\n01/01/2026 10:01 - Bia: oi',
+    );
+    expect(chat.messages[0]).toMatchObject({ author: 'Ana', text: 'Bia adicionou Caio e mudou o nome' });
+    expect(chat.events).toEqual([]);
+  });
+
+  it('nome que já é frase de sistema ("Zé que saiu") vira evento, salvo participante frequente (P6)', () => {
+    expectParseError(
+      () => parseChat('01/01/2026 10:00 - Zé que saiu: oi\n01/01/2026 10:01 - Bia: oi'),
+      'too_few_participants',
+    );
+    const lines: string[] = [];
+    for (let i = 0; i < 20; i++) {
+      const who = i % 2 === 0 ? 'Zé que saiu' : 'Bia';
+      lines.push(`01/01/2026 10:${String(i).padStart(2, '0')} - ${who}: oi ${i}`);
+    }
+    expect(parseOk(lines.join('\n')).participants).toEqual(['Bia', 'Zé que saiu']);
   });
 });

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { classifyContent, isCallRecord, isEnglishMarker, kindFromFileName, stripEdited } from './content.ts';
+import {
+  classifyContent,
+  isCallRecord,
+  isEnglishMessageMarker,
+  isEnglishSystemLine,
+  kindFromFileName,
+  stripEdited,
+} from './content.ts';
 
 describe('classifyContent', () => {
   it.each([
@@ -36,6 +43,22 @@ describe('classifyContent', () => {
     ['Plano.pdf • 4 páginas <anexado: 00000017-Plano.pdf>', 'document'],
     ['<anexado: 00000018-Bia.vcf>', 'contact'],
     ['o arquivo (arquivo anexado)', 'text'],
+    // Ciclo 2, item 5: marcador só vale como frase inteira; texto parecido continua texto.
+    ['Mensagem apagada sem querer, pode reenviar?', 'text'],
+    ['Esta mensagem foi apagada por engano kkk', 'text'],
+    ['Enquete: pizza ou sushi?', 'text'],
+    ['ENQUETE: pizza ou sushi?', 'text'],
+    ['Cadê o documento omitido', 'text'],
+    ['Contas.xlsx documento omitido', 'document'],
+    ['meu-sticker.jpg (arquivo anexado)', 'image'],
+    ['Arquivo.torrent (arquivo anexado)', 'document'],
+    ['LEIAME (arquivo anexado)', 'document'],
+    ['Projeto final.sketchbook (arquivo anexado)', 'document'],
+    ['<mídia oculta>', 'text'],
+    ['<Mídia omitida>', 'media_other'],
+    ['Localização: perto da padaria', 'text'],
+    ['Localização: https://maps.google.com/?q=1,2', 'location'],
+    ['Localização em tempo real encerrada', 'location'],
   ])('%s → %s', (input, kind) => {
     expect(classifyContent(input)).toBe(kind);
   });
@@ -51,6 +74,10 @@ describe('kindFromFileName', () => {
     ['PTT-1.opus', 'audio'],
     ['AUD-1.mp3', 'audio'],
     ['STK-1.webp', 'sticker'],
+    ['00000015-STICKER-2026-01-01-10-00-00.webp', 'sticker'],
+    ['meu-sticker.jpg', 'image'],
+    ['VID-20260101-WA0001-GIF-.mp4', 'gif'],
+    ['gif-engracado.mp4', 'video'],
     ['animacao.gif', 'gif'],
     ['contato.vcf', 'contact'],
     ['planilha.xlsx', 'document'],
@@ -73,14 +100,29 @@ describe('stripEdited', () => {
   });
 });
 
-describe('isEnglishMarker / isCallRecord', () => {
-  it('reconhece marcadores em inglês', () => {
-    expect(isEnglishMarker('<Media omitted>')).toBe(true);
-    expect(isEnglishMarker('image omitted')).toBe(true);
-    expect(isEnglishMarker('This message was deleted')).toBe(true);
-    expect(isEnglishMarker("Ana joined using this group's invite link")).toBe(true);
-    expect(isEnglishMarker('<Mídia oculta>')).toBe(false);
-    expect(isEnglishMarker('olá')).toBe(false);
+describe('marcadores em inglês / chamadas', () => {
+  it('corpo inteiro em inglês conta; citação no meio da frase não', () => {
+    for (const m of [
+      '<Media omitted>',
+      'image omitted',
+      'This message was deleted',
+      'IMG-20260101-WA0001.jpg (file attached)',
+      '<attached: 00000012-PHOTO-2026-01-01-10-00-00.jpg>',
+      'oi <This message was edited>',
+    ]) {
+      expect(isEnglishMessageMarker(m)).toBe(true);
+    }
+    expect(isEnglishMessageMarker('Exemplo do aviso <Media omitted> no meio')).toBe(false);
+    expect(isEnglishMessageMarker('<Mídia oculta>')).toBe(false);
+    expect(isEnglishMessageMarker('olá')).toBe(false);
+  });
+
+  it('linhas de sistema em inglês', () => {
+    expect(isEnglishSystemLine('Messages and calls are end-to-end encrypted. Tap to learn more.')).toBe(true);
+    expect(isEnglishSystemLine("Sam joined using this group's invite link")).toBe(true);
+    expect(isEnglishSystemLine('Alice added Bob')).toBe(true);
+    expect(isEnglishSystemLine('Bob left')).toBe(true);
+    expect(isEnglishSystemLine('Ana saiu')).toBe(false);
   });
 
   it('reconhece registros de chamada', () => {

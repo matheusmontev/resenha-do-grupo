@@ -3,8 +3,12 @@ import type { SystemEventKind } from '../types.ts';
 /*
  * Linhas de sistema em pt-BR (entrou, saiu, adicionou…). Os textos variam entre versões do app;
  * os padrões são tolerantes (mudou/alterou, "deste grupo"/"do grupo", aspas retas ou curvas).
- * Só rodam em linhas já identificadas como candidatas a sistema, então o custo é pequeno.
- * Os grupos `(.+?)` são seguidos de literais, sem quantificadores aninhados.
+ *
+ * Custo linear: cada regra tem duas etapas.
+ * 1. `prefix`: ancorado no começo, com UM grupo preguiçoso `(.+?)` seguido de literal (o verbo).
+ * 2. `tail` (opcional): ancorado, aplicado UMA vez ao resto da linha depois do verbo.
+ * Se o `tail` falhar, a regra falha (não tenta outra ocorrência do verbo). Assim não há
+ * backtracking quadrático nem com linhas longas e verbos repetidos.
  */
 
 /** Evento reconhecido: tipo, pessoas envolvidas e, quando houver, nome do grupo citado. */
@@ -17,12 +21,13 @@ export interface SystemMatch {
   groupName?: string;
 }
 
-const Q = '["“”\'«»]';
+/** Linhas de sistema são curtas; acima disso nem tentamos. */
+export const MAX_SYSTEM_LINE = 600;
 
-type Rule = { re: RegExp; build: (m: RegExpExecArray) => SystemMatch };
-
-function g(m: RegExpExecArray, i: number): string {
-  return (m[i] ?? '').trim();
+interface Rule {
+  prefix: RegExp;
+  tail?: RegExp;
+  build: (actor: string, tail: RegExpExecArray | null, rest: string) => SystemMatch;
 }
 
 /** "Bia, Caio e Davi" → ["Bia", "Caio", "Davi"]. */
@@ -33,125 +38,170 @@ export function splitNames(list: string): string[] {
     .filter((s) => s !== '');
 }
 
+const QUOTES = /^["“”'«»]|["“”'«»]$/g;
+
+/** Tira aspas das pontas e o ponto final. */
+function unquote(s: string): string {
+  return s.trim().replace(/\.$/, '').trim().replace(QUOTES, '').trim();
+}
+
+function withActor(kind: SystemEventKind, actor: string): SystemMatch {
+  return actor === '' ? { kind } : { kind, actor };
+}
+
+const GROUP = '(?:deste|do|desta|da) (?:grupo|comunidade)';
+
 const RULES: Rule[] = [
+  // ---- sem pessoa no começo ----
   {
-    re: /criptografia de ponta a ponta/i,
-    build: () => ({ kind: 'encryption_notice' }),
+    prefix: /^(?:O )?c[óo]digo de seguran[çc]a de (.+?) (?:mudou|foi alterado)/i,
+    build: (a) => withActor('security_code_changed', a),
   },
   {
-    re: /^(?:O )?c[óo]digo de seguran[çc]a de (.+?) (?:mudou|foi alterado)/i,
-    build: (m) => ({ kind: 'security_code_changed', actor: g(m, 1) }),
+    prefix: /^Seu c[óo]digo de seguran[çc]a com (.+?) (?:mudou|foi alterado)/i,
+    build: (a) => withActor('security_code_changed', a),
   },
   {
-    re: /^Seu c[óo]digo de seguran[çc]a com (.+?) (?:mudou|foi alterado)/i,
-    build: (m) => ({ kind: 'security_code_changed', actor: g(m, 1) }),
+    prefix:
+      /^(?:(?:As )?[Mm]ensagens temporárias|Esta conversa é com|Esta empresa|Toque para|Você (?:bloqueou|desbloqueou) este contato)()/,
+    build: () => ({ kind: 'other' }),
   },
+  // ---- "<pessoa> <verbo> …" ----
   {
-    re: /c[óo]digo de seguran[çc]a/i,
-    build: () => ({ kind: 'security_code_changed' }),
-  },
-  {
-    re: new RegExp(`^(.+?) criou (?:o grupo|este grupo|a comunidade)(?: ${Q}(.*)${Q})?\\.?$`),
-    build: (m) => {
-      const groupName = g(m, 2);
-      return groupName === ''
-        ? { kind: 'created', actor: g(m, 1) }
-        : { kind: 'created', actor: g(m, 1), groupName };
+    prefix: /^(.+?) criou (?:o grupo|este grupo|a comunidade|esta comunidade)/,
+    tail: /^(?: (.+))?$/,
+    build: (a, t) => {
+      const name = unquote(t?.[1] ?? '');
+      return name === '' ? withActor('created', a) : { ...withActor('created', a), groupName: name };
     },
   },
   {
-    re: new RegExp(
-      `^(.+?) (?:mudou|alterou) o (?:nome do grupo|nome deste grupo|assunto)(?: de ${Q}.*?${Q})? para ${Q}(.*)${Q}\\.?$`,
-    ),
-    build: (m) => ({ kind: 'renamed', actor: g(m, 1), groupName: g(m, 2) }),
-  },
-  {
-    re: /^(.+?) (?:mudou|alterou) o (?:nome do grupo|nome deste grupo|assunto)/,
-    build: (m) => ({ kind: 'renamed', actor: g(m, 1) }),
-  },
-  {
-    re: /^(.+?) (?:mudou|alterou|apagou|removeu|adicionou) (?:a|o) (?:imagem|foto|[íi]cone)(?: (?:deste|do) grupo)?\.?$/,
-    build: (m) => ({ kind: 'icon_changed', actor: g(m, 1) }),
-  },
-  {
-    re: /^(.+?) (?:mudou|alterou|apagou|removeu|adicionou) a descri[çc][ãa]o(?: (?:deste|do) grupo)?/,
-    build: (m) => ({ kind: 'description_changed', actor: g(m, 1) }),
-  },
-  {
-    re: /^(.+?) (?:mudou|alterou) (?:as|a) configura[çc](?:ões|ão|oes|ao)(?: (?:deste|do) grupo)?/,
-    build: (m) => ({ kind: 'admin_changed', actor: g(m, 1) }),
-  },
-  {
-    re: /^(.+?) agora (?:é|e) (?:um |uma )?admin/,
-    build: (m) => ({ kind: 'admin_changed', targets: [g(m, 1)] }),
-  },
-  {
-    re: /^(.+?) n[ãa]o (?:é|e) mais (?:um |uma )?admin/,
-    build: (m) => ({ kind: 'admin_changed', targets: [g(m, 1)] }),
-  },
-  {
-    re: /^(.+?) (?:tornou|promoveu|deixou|removeu) (.+?) (?:como |a |de )?admin/,
-    build: (m) => ({ kind: 'admin_changed', actor: g(m, 1), targets: [g(m, 2)] }),
-  },
-  {
-    re: /^(.+?) (?:mudou|trocou) (?:o número de telefone|o n[úu]mero|seu n[úu]mero|de n[úu]mero)/,
-    build: (m) => ({ kind: 'number_changed', actor: g(m, 1) }),
-  },
-  {
-    re: /^(.+?) mudou para (\+?[\d][\d ()-]{5,})\.?$/,
-    build: (m) => ({ kind: 'number_changed', actor: g(m, 1), targets: [g(m, 2)] }),
-  },
-  {
-    re: /^(.+?) foi adicionad[oa](?:\(a\))?(?: por (.+?))?\.?$/,
-    build: (m) => {
-      const actor = g(m, 2);
-      return actor === ''
-        ? { kind: 'added', targets: [g(m, 1)] }
-        : { kind: 'added', actor, targets: [g(m, 1)] };
+    prefix: /^(.+?) (?:mudou|alterou) o (?:nome (?:deste|do|desta|da) (?:grupo|comunidade)|assunto)/,
+    build: (a, _t, rest) => {
+      // Novo nome: depois do primeiro ` para "…`; sem aspas, depois do último ` para `.
+      const quoted = / para ["“”'«»]/.exec(rest);
+      const i = quoted ? quoted.index : rest.lastIndexOf(' para ');
+      const name = i >= 0 ? unquote(rest.slice(i + 6)) : '';
+      return name === '' ? withActor('renamed', a) : { ...withActor('renamed', a), groupName: name };
     },
   },
   {
-    re: /^(.+?) foi removid[oa](?:\(a\))?(?: por (.+?))?\.?$/,
-    build: (m) => {
-      const actor = g(m, 2);
-      return actor === ''
-        ? { kind: 'removed', targets: [g(m, 1)] }
-        : { kind: 'removed', actor, targets: [g(m, 1)] };
+    prefix: /^(.+?) (?:mudou|alterou|apagou|removeu|adicionou|trocou) (?:a|o) (?:imagem|foto|[íi]cone)/,
+    tail: new RegExp(`^(?: ${GROUP})?\\.?$`),
+    build: (a) => withActor('icon_changed', a),
+  },
+  {
+    prefix: /^(.+?) (?:mudou|alterou|apagou|removeu|adicionou) a descri[çc][ãa]o/,
+    build: (a) => withActor('description_changed', a),
+  },
+  {
+    prefix: /^(.+?) (?:mudou|alterou) (?:as|a) configura[çc](?:ões|ão|oes|ao)/,
+    build: (a) => withActor('admin_changed', a),
+  },
+  {
+    prefix: /^(.+?) (?:ativou|desativou) a aprova[çc][ãa]o/,
+    build: (a) => withActor('admin_changed', a),
+  },
+  {
+    prefix: /^(.+?) agora (?:é|e) /,
+    tail: /^(?:um |uma )?admin(?:istrador[a]?)?\b.*$/,
+    build: (a) => ({ kind: 'admin_changed', targets: [a] }),
+  },
+  {
+    prefix: /^(.+?) n[ãa]o (?:é|e) mais /,
+    tail: /^(?:um |uma )?admin(?:istrador[a]?)?\b.*$/,
+    build: (a) => ({ kind: 'admin_changed', targets: [a] }),
+  },
+  {
+    // "Ana tornou Bia admin", "Ana removeu Bia como admin": o alvo vai até " admin" no fim.
+    prefix: /^(.+?) (?:tornou|promoveu|deixou|removeu) /,
+    tail: /^(.+?) (?:como |a |de )?admin(?:istrador[a]?)?(?: do grupo)?\.?$/,
+    build: (a, t) => ({ kind: 'admin_changed', actor: a, targets: [(t?.[1] ?? '').trim()] }),
+  },
+  {
+    prefix: /^(.+?) (?:mudou|trocou|alterou) (?:o número de telefone|o n[úu]mero|seu n[úu]mero|de n[úu]mero)/,
+    build: (a) => withActor('number_changed', a),
+  },
+  {
+    prefix: /^(.+?) mudou para /,
+    tail: /^(\+?\d[\d ()-]{5,})\.?$/,
+    build: (a, t) => ({ kind: 'number_changed', actor: a, targets: [(t?.[1] ?? '').trim()] }),
+  },
+  {
+    prefix: /^(.+?) foi adicionad[oa]/,
+    tail: /^(?:\(a\))?(?: (?:por|pel[oa]) (.+?))?\.?$/,
+    build: (a, t) => {
+      const by = (t?.[1] ?? '').trim();
+      return by === '' ? { kind: 'added', targets: [a] } : { kind: 'added', actor: by, targets: [a] };
     },
   },
   {
-    re: /^(.+?) adicionou (.+?)\.?$/,
-    build: (m) => ({ kind: 'added', actor: g(m, 1), targets: splitNames(g(m, 2)) }),
+    prefix: /^(.+?) foi removid[oa]/,
+    tail: /^(?:\(a\))?(?: (?:por|pel[oa]) (.+?))?\.?$/,
+    build: (a, t) => {
+      const by = (t?.[1] ?? '').trim();
+      return by === '' ? { kind: 'removed', targets: [a] } : { kind: 'removed', actor: by, targets: [a] };
+    },
   },
   {
-    re: /^(.+?) removeu (.+?)\.?$/,
-    build: (m) => ({ kind: 'removed', actor: g(m, 1), targets: splitNames(g(m, 2)) }),
+    prefix: /^(.+?) adicionou /,
+    tail: /^(.+?)\.?$/,
+    build: (a, t) => ({ kind: 'added', actor: a, targets: splitNames(t?.[1] ?? '') }),
   },
   {
-    re: /^(.+?) entrou(?: (?:usando|pelo|por meio do|via|no|na|nesta|neste|pela)\b.*)?\.?$/,
-    build: (m) => ({ kind: 'joined', actor: g(m, 1) }),
+    prefix: /^(.+?) removeu /,
+    tail: /^(.+?)\.?$/,
+    build: (a, t) => ({ kind: 'removed', actor: a, targets: splitNames(t?.[1] ?? '') }),
   },
   {
-    re: /^(.+?) saiu(?: (?:do|da|deste|desta) (?:grupo|comunidade))?\.?$/,
-    build: (m) => ({ kind: 'left', actor: g(m, 1) }),
+    prefix: /^(.+?) entrou/,
+    tail: /^(?: (?:usando|pelo|pela|por meio d[oa]|via|no|na|nesta|neste|para|em) .*)?\.?$/,
+    build: (a) => withActor('joined', a),
+  },
+  {
+    prefix: /^(.+?) saiu/,
+    tail: new RegExp(`^(?: ${GROUP})?\\.?$`),
+    build: (a) => withActor('left', a),
+  },
+  {
+    prefix: /^(.+?) (?:fixou|desafixou) uma mensagem/,
+    build: (a) => withActor('other', a),
+  },
+  {
+    prefix:
+      /^(.+?) (?:ativou|desativou|mudou|alterou|definiu) (?:as |o |a )?(?:mensagens temporárias|temporizador|duração)/,
+    build: (a) => withActor('other', a),
+  },
+  {
+    prefix: /^(.+?) pediu para entrar/,
+    build: (a) => withActor('other', a),
   },
 ];
 
-/** Outras linhas de sistema conhecidas (viram `other`). */
-const OTHER =
-  /mensagens tempor[áa]rias|fixou uma mensagem|conta comercial|pediu para entrar|toque para (?:saber|ver|mudar)|bloqueou este contato|desbloqueou este contato|esta conversa é com|grupo foi|comunidade/i;
+const ENCRYPTION = /criptografia de ponta a ponta/i;
+const SECURITY_CODE = /c[óo]digo de seguran[çc]a/i;
 
-/** Reconhece uma linha de sistema; `null` se o texto não parece sistema. */
-/** Linhas de sistema são curtas; acima disso nem tentamos (evita custo quadrático das regras com `(.+?)`). */
-export const MAX_SYSTEM_LINE = 600;
+/** Aplica as regras sem o limite de tamanho (exportada só para o teste de escala). */
+export function matchSystemRules(s: string): SystemMatch | null {
+  if (ENCRYPTION.test(s)) return { kind: 'encryption_notice' };
+  for (const rule of RULES) {
+    const m = rule.prefix.exec(s);
+    if (!m) continue;
+    const rest = s.slice(m[0].length);
+    let t: RegExpExecArray | null = null;
+    if (rule.tail) {
+      t = rule.tail.exec(rest);
+      if (!t) continue;
+    }
+    return rule.build((m[1] ?? '').trim(), t, rest);
+  }
+  if (SECURITY_CODE.test(s)) return { kind: 'security_code_changed' };
+  return null;
+}
 
+/** Reconhece uma linha de sistema; `null` se o texto não parece sistema (ou é longo demais para ser). */
 export function classifySystem(content: string): SystemMatch | null {
   const s = content.trim();
-  if (s.length > MAX_SYSTEM_LINE) return null;
-  for (const rule of RULES) {
-    const m = rule.re.exec(s);
-    if (m) return rule.build(m);
-  }
-  if (OTHER.test(s)) return { kind: 'other' };
-  return null;
+  if (s === '' || s.length > MAX_SYSTEM_LINE) return null;
+  return matchSystemRules(s);
 }

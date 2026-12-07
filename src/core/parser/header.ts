@@ -19,9 +19,12 @@ const IOS_HEADER = new RegExp(`^\\[${DATE}${TIME}${AMPM}\\] `);
 
 /** Resultado de casar o cabeçalho de uma linha. */
 export type HeaderMatch =
-  /** Data e hora válidas em dd/mm. */
-  | { ok: true; ts: number; rest: string }
-  /** Parece cabeçalho, mas o mês passa de 12 com o dia ≤ 12: sinal de exportação mm/dd (inglês). */
+  /** Data e hora válidas em dd/mm. `dayAbove12`: o 1º campo passa de 12 (só faz sentido em dd/mm). */
+  | { ok: true; ts: number; rest: string; dayAbove12: boolean }
+  /**
+   * Inválida em dd/mm (mês > 12), mas data e hora válidas lendo como mm/dd: indício de exportação
+   * americana (inglês). Tratada como texto comum; quem decide recusar é o `parseChat`.
+   */
   | { ok: false; reason: 'month_first'; rest: string }
   /** Parece cabeçalho, mas a data/hora é impossível: tratada como texto comum. */
   | { ok: false; reason: 'invalid'; rest: string };
@@ -32,14 +35,24 @@ function isLeap(year: number): boolean {
   return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
 }
 
+function validDate(day: number, month: number, year: number): boolean {
+  if (month < 1 || month > 12 || day < 1) return false;
+  const maxDay = month === 2 && !isLeap(year) ? 28 : (DAYS_IN_MONTH[month - 1] ?? 31);
+  return day <= maxDay;
+}
+
 function headerRegex(platform: ExportPlatform): RegExp {
   return platform === 'android' ? ANDROID_HEADER : IOS_HEADER;
 }
 
-/** Descobre a plataforma pela primeira linha que parece cabeçalho; `null` se nenhuma. */
+/**
+ * Descobre a plataforma pela linha, só se ela tiver cabeçalho com data e hora válidas (em dd/mm, ou em
+ * mm/dd, para o `parseChat` poder reconhecer a exportação em inglês); `null` caso contrário.
+ */
 export function detectPlatform(line: string): ExportPlatform | null {
-  if (line.charCodeAt(0) === 91 /* [ */) return IOS_HEADER.test(line) ? 'ios' : null;
-  return ANDROID_HEADER.test(line) ? 'android' : null;
+  const platform: ExportPlatform = line.charCodeAt(0) === 91 /* [ */ ? 'ios' : 'android';
+  const h = matchHeader(line, platform);
+  return h !== null && (h.ok || h.reason === 'month_first') ? platform : null;
 }
 
 /** Casa o cabeçalho da linha no formato da plataforma; `null` se a linha não começa com data/hora. */
@@ -57,24 +70,27 @@ export function matchHeader(line: string, platform: ExportPlatform): HeaderMatch
   const second = m[6] === undefined ? 0 : Number(m[6]);
   const ampm = m[7];
 
-  if (month > 12) {
-    return day >= 1 && day <= 12 && month <= 31
-      ? { ok: false, reason: 'month_first', rest }
-      : { ok: false, reason: 'invalid', rest };
-  }
-  if (month < 1 || day < 1) return { ok: false, reason: 'invalid', rest };
-  const maxDay = month === 2 && !isLeap(year) ? 28 : (DAYS_IN_MONTH[month - 1] ?? 31);
-  if (day > maxDay) return { ok: false, reason: 'invalid', rest };
-
+  let timeOk = minute <= 59 && second <= 59;
   if (ampm !== undefined) {
-    if (hour < 1 || hour > 12) return { ok: false, reason: 'invalid', rest };
+    if (hour < 1 || hour > 12) timeOk = false;
     const pm = ampm === 'p' || ampm === 'P';
     if (hour === 12) hour = pm ? 12 : 0;
     else if (pm) hour += 12;
   } else if (hour > 23) {
-    return { ok: false, reason: 'invalid', rest };
+    timeOk = false;
   }
-  if (minute > 59 || second > 59) return { ok: false, reason: 'invalid', rest };
 
-  return { ok: true, ts: Date.UTC(year, month - 1, day, hour, minute, second), rest };
+  if (!timeOk) return { ok: false, reason: 'invalid', rest };
+  if (!validDate(day, month, year)) {
+    // Só conta como mm/dd se a leitura trocada for uma data válida.
+    return month > 12 && validDate(month, day, year)
+      ? { ok: false, reason: 'month_first', rest }
+      : { ok: false, reason: 'invalid', rest };
+  }
+  return {
+    ok: true,
+    ts: Date.UTC(year, month - 1, day, hour, minute, second),
+    rest,
+    dayAbove12: day > 12,
+  };
 }

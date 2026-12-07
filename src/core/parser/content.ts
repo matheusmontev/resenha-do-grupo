@@ -3,9 +3,14 @@ import type { MessageKind } from '../types.ts';
 /*
  * Classificação do conteúdo de uma mensagem de pessoa a partir da 1ª linha (já sem caracteres de
  * direção e com espaços normalizados). Todos os padrões são ancorados e sem quantificadores aninhados.
+ * Os marcadores precisam ser a linha INTEIRA ("Mensagem apagada sem querer" é texto), para não apagar
+ * texto de verdade.
  */
 
-/** Marcadores de mensagem editada (Android: `<Mensagem editada>`; iPhone: `<Esta mensagem foi editada>`). */
+/**
+ * Marcadores de mensagem editada (Android: `<Mensagem editada>`; iPhone: `<Esta mensagem foi editada>`),
+ * com ou sem ponto. Ficam no FIM da mensagem inteira (depois das linhas de continuação).
+ */
 const EDITED_TAGS: ReadonlySet<string> = new Set([
   '<Mensagem editada>',
   '<Mensagem editada.>',
@@ -14,35 +19,52 @@ const EDITED_TAGS: ReadonlySet<string> = new Set([
 ]);
 
 /** Android sem mídia: tipo desconhecido. */
-const HIDDEN_ANDROID = /^<(?:Mídia oculta|Arquivo de mídia oculto|Mídia omitida)>$/i;
+const HIDDEN_ANDROID = /^<(?:Mídia oculta|Arquivo de mídia oculto|Mídia omitida)>$/;
 
-/** iPhone sem mídia: "imagem ocultada", "vídeo omitido", "figurinha omitida"… */
+/** iPhone sem mídia: "imagem ocultada", "vídeo omitido", "figurinha omitida"… (frase exata). */
 const HIDDEN_IOS =
   /^(imagem|foto|v[íi]deo|[áa]udio|figurinha|gif|documento|cart[ãa]o (?:de|do) contato|contato) (?:ocultad[oa]|omitid[oa])\.?$/i;
 
-/** Documento no iPhone pode vir com nome e páginas antes: "Contas.pdf • 3 páginas documento omitido". */
-const HIDDEN_DOCUMENT_SUFFIX = /\sdocumento (?:ocultado|omitido)\.?$/i;
+/**
+ * Documento no iPhone vem com o nome do arquivo (e páginas) antes: "Contas.pdf • 3 páginas documento
+ * omitido". Exige nome com extensão; "Cadê o documento omitido" é texto.
+ */
+const HIDDEN_DOCUMENT_NAMED =
+  /^[^\s•][^•]*\.[A-Za-z0-9]{1,10}(?: • \d+ p[áa]ginas?)? documento (?:ocultado|omitido)\.?$/i;
 
-/** Exportação com mídia (Android): `IMG-20261207-WA0001.jpg (arquivo anexado)`. */
-const ATTACHED_ANDROID = /^(.+\.[A-Za-z0-9]{1,5}) \(arquivo anexado\)$/;
+/**
+ * Exportação com mídia (Android): `IMG-20261207-WA0001.jpg (arquivo anexado)`. O nome precisa ter
+ * extensão (até 10 caracteres) ou não ter espaços; "o arquivo (arquivo anexado)" é texto.
+ */
+const ATTACHED_ANDROID = /^(\S+|.+\.[A-Za-z0-9]{1,10}) \(arquivo anexado\)$/;
 
 /** Exportação com mídia (iPhone): `<anexado: 00000012-PHOTO-2026-12-07-14-05-33.jpg>`, às vezes com prefixo. */
 const ATTACHED_IOS = /<anexado: ([^<>]+)>$/;
 
-const DELETED = /^(?:Mensagem apagada|Esta mensagem foi apagada|Você apagou esta mensagem)\b[^\n]{0,80}$/i;
+const DELETED = /^(?:Mensagem apagada|Esta mensagem foi apagada|Você apagou esta mensagem)\.?$/;
 
-const LOCATION = /^Localiza[çc][ãa]o(?: em tempo real)?(?::| compartilhada| ao vivo)/i;
+/** Localização: link do mapa ou aviso de localização em tempo real (frase exata). */
+const LOCATION =
+  /^(?:[Ll]ocaliza[çc][ãa]o(?: em tempo real)?: https?:\/\/\S+|Localiza[çc][ãa]o em tempo real(?: compartilhada| encerrada)?\.?)$/;
 
-const POLL = /^ENQUETE:/i;
+/** Enquete: `ENQUETE:` em maiúsculas, sozinho na 1ª linha (as opções vêm nas linhas seguintes). */
+const POLL = /^ENQUETE:\s*$/;
 
 /** Visualização única: marcador entre `<…>` ou frase curta ("foto de visualização única omitida"). */
 const VIEW_ONCE_TAG = /^<[^<>\n]{0,40}visualiza[çc][ãa]o [úu]nica[^<>\n]{0,40}>$/i;
 const VIEW_ONCE_PHRASE =
   /^(?:(?:foto|imagem|v[íi]deo|m[íi]dia|[áa]udio|mensagem) )?(?:de )?visualiza[çc][ãa]o [úu]nica(?: (?:ocultad[oa]|omitid[oa]))?\.?$/i;
 
-/** Marcadores típicos de exportação em inglês (o app ainda não entende essas exportações). */
-const ENGLISH_MARKERS =
-  /^<Media omitted>$|^(?:image|video|audio|sticker|GIF|document|Contact card) omitted$|^This message was deleted\.?$|^You deleted this message\.?$|<This message was edited>$|Messages and calls are end-to-end encrypted|joined using this group's invite link|^Missed (?:voice|video) call$/;
+/**
+ * Marcadores de exportação em inglês, só quando são o corpo INTEIRO da mensagem (citar "<Media omitted>"
+ * no meio de uma frase não conta).
+ */
+const ENGLISH_MESSAGE =
+  /^(?:<Media omitted>|(?:image|video|audio|sticker|GIF|document|Contact card) omitted|This message was deleted\.?|You deleted this message\.?|Missed (?:voice|video) call|POLL:|location: https?:\/\/\S+|\S+ \(file attached\)|(?:.+ )?<attached: [^<>]+>|.*<This message was edited>)$/;
+
+/** Linhas de sistema em inglês (linha sem autor, ou corpo com U+200E no iPhone). */
+const ENGLISH_SYSTEM =
+  /^(?:Messages and calls are end-to-end encrypted\b.*|.+ joined using this group's invite link\.?|.+ (?:added|removed) .+|.+ left\.?|.+ created group .+|.+ changed (?:the subject|this group's icon|the group description|their phone number)\b.*|.+ security code with .+ changed\b.*|Your security code with .+ changed\b.*)$/;
 
 /** Chamadas perdidas/feitas (iPhone as atribui a uma pessoa): viram evento `other`, não mensagem. */
 const CALL = /^Chamada (?:de voz|de vídeo|em grupo)(?: perdida| recusada| não atendida)?\.?$/i;
@@ -54,10 +76,13 @@ const AUDIO_EXT = new Set(['opus', 'ogg', 'oga', 'm4a', 'mp3', 'aac', 'amr', 'wa
 /** Tipo de mídia pelo nome do arquivo anexado (prefixos do WhatsApp e extensão). */
 export function kindFromFileName(name: string): MessageKind {
   const upper = name.toUpperCase();
+  const base = upper.slice(upper.lastIndexOf('/') + 1);
   const dot = name.lastIndexOf('.');
   const ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : '';
-  if (ext === 'webp' || upper.includes('STK-') || upper.includes('STICKER')) return 'sticker';
-  if (ext === 'gif' || upper.includes('-GIF-') || upper.startsWith('GIF-')) return 'gif';
+  // Tokens do próprio WhatsApp (STK-…, …-STICKER-…, …-GIF-…) e extensão. "meu-sticker.jpg" é imagem:
+  // a palavra só vale como token do WhatsApp, não em qualquer lugar do nome.
+  if (ext === 'webp' || base.startsWith('STK-') || base.includes('-STICKER-')) return 'sticker';
+  if (ext === 'gif' || base.includes('-GIF-') || base.endsWith('-GIF.MP4')) return 'gif';
   if (ext === 'vcf') return 'contact';
   if (IMAGE_EXT.has(ext)) return 'image';
   if (VIDEO_EXT.has(ext)) return 'video';
@@ -76,9 +101,9 @@ function kindFromHiddenWord(word: string): MessageKind {
   return 'contact';
 }
 
-/** Separa o marcador de edição: `{ text: sem o marcador, edited }`. */
+/** Separa o marcador de edição do fim do texto: `{ text: sem o marcador, edited }`. */
 export function stripEdited(text: string): { text: string; edited: boolean } {
-  // Sem regex: o marcador sempre fecha a mensagem, então basta olhar o último "<…>".
+  // Sem regex: o marcador fecha a mensagem, então basta olhar o último "<…>".
   const trimmed = text.trimEnd();
   if (!trimmed.endsWith('>')) return { text, edited: false };
   const open = trimmed.lastIndexOf('<');
@@ -108,7 +133,7 @@ export function classifyContent(first: string): MessageKind {
   }
   const hidden = HIDDEN_IOS.exec(s);
   if (hidden?.[1] !== undefined) return kindFromHiddenWord(hidden[1]);
-  if (HIDDEN_DOCUMENT_SUFFIX.test(s)) return 'document';
+  if (HIDDEN_DOCUMENT_NAMED.test(s)) return 'document';
   if (DELETED.test(s)) return 'deleted';
   if (LOCATION.test(s)) return 'location';
   if (POLL.test(s)) return 'poll';
@@ -116,9 +141,16 @@ export function classifyContent(first: string): MessageKind {
   return 'text';
 }
 
-/** `true` se a linha tem um marcador típico de exportação em inglês. */
-export function isEnglishMarker(content: string): boolean {
-  return ENGLISH_MARKERS.test(content);
+/** `true` se o corpo inteiro da mensagem é um marcador de exportação em inglês. */
+export function isEnglishMessageMarker(content: string): boolean {
+  const s = content.trim();
+  return s.length <= 600 && ENGLISH_MESSAGE.test(s);
+}
+
+/** `true` se a linha de sistema está em inglês. */
+export function isEnglishSystemLine(raw: string): boolean {
+  const s = raw.trim();
+  return s.length <= 600 && ENGLISH_SYSTEM.test(s);
 }
 
 /** `true` se o conteúdo é um registro de chamada (vira evento de sistema `other`). */

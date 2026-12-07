@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifySystem, splitNames } from './system.ts';
+import { classifySystem, matchSystemRules, splitNames } from './system.ts';
 
 describe('classifySystem', () => {
   it.each([
@@ -54,10 +54,30 @@ describe('classifySystem', () => {
         targets: ['+55 21 90000-0002'],
       },
     ],
-    ['Ana ativou as mensagens temporárias.', { kind: 'other' }],
-    ['Ana fixou uma mensagem', { kind: 'other' }],
+    ['Ana ativou as mensagens temporárias.', { kind: 'other', actor: 'Ana' }],
+    ['Ana fixou uma mensagem', { kind: 'other', actor: 'Ana' }],
+    // Ciclo 2, item 19.
+    ['Ana alterou o ícone desta comunidade.', { kind: 'icon_changed', actor: 'Ana' }],
+    ['Bia entrou para o grupo', { kind: 'joined', actor: 'Bia' }],
+    ['Ana criou a comunidade "Bairro"', { kind: 'created', actor: 'Ana', groupName: 'Bairro' }],
+    ['Bia foi removida por Ana', { kind: 'removed', actor: 'Ana', targets: ['Bia'] }],
+    ['Ana ativou a aprovação de novos participantes', { kind: 'admin_changed', actor: 'Ana' }],
+    ['Ana tornou Bia admin', { kind: 'admin_changed', actor: 'Ana', targets: ['Bia'] }],
+    ['Ana removeu Bia como admin', { kind: 'admin_changed', actor: 'Ana', targets: ['Bia'] }],
+    [
+      'Ana mudou o nome do grupo de "A para B" para "C para D"',
+      { kind: 'renamed', actor: 'Ana', groupName: 'C para D' },
+    ],
+    ['As mensagens temporárias foram ativadas.', { kind: 'other' }],
+    ['Mensagens temporárias desativadas', { kind: 'other' }],
   ])('%s', (input, expected) => {
     expect(classifySystem(input)).toEqual(expected);
+  });
+
+  it('verbo seguido de texto que não fecha a regra não é sistema', () => {
+    expect(classifySystem('Ana saiu correndo pra pegar o ônibus')).toBeNull();
+    expect(classifySystem('Bia entrouxe pão')).toBeNull();
+    expect(classifySystem('Ana mudou a foto de perfil dela')).toBeNull();
   });
 
   it('texto comum não é sistema', () => {
@@ -75,6 +95,26 @@ describe('classifySystem', () => {
     classifySystem(long);
     classifySystem(`${long} adicionou ${long}`);
     expect(performance.now() - t0).toBeLessThan(500);
+  });
+
+  // Ciclo 2, item 11: as regras são lineares mesmo SEM o corte de tamanho. Um custo quadrático em
+  // 40 mil caracteres levaria segundos; linear leva poucos milissegundos.
+  it.each([
+    ['admin sem "admin" no fim', 'Ana removeu ', 'uma publicação'],
+    ['nome do grupo sem fechar', 'Ana mudou o nome do grupo de "', 'x'],
+    ['foi adicionado sem fechar', 'Bia foi adicionada ', 'por'],
+    ['entrou com texto', 'Ana entrou ', 'zzz'],
+    ['saiu com texto', 'Ana saiu ', 'zzz'],
+  ])('escala linear: %s', (_label, unit, end) => {
+    const time = (n: number): number => {
+      const s = unit.repeat(n) + end;
+      const t0 = performance.now();
+      for (let i = 0; i < 3; i++) matchSystemRules(s);
+      return performance.now() - t0;
+    };
+    time(100); // aquecimento
+    const big = time(4000);
+    expect(big).toBeLessThan(300);
   });
 });
 
