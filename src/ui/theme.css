@@ -1,0 +1,147 @@
+/*
+ * Tokens de design da Resenha do Grupo.
+ * Visual colorido e vibrante, tipografia grande. Sem fontes externas (nenhuma requisição a CDN):
+ * usamos pilhas de fontes do sistema.
+ */
+:root {
+  /* Cores de marca */
+  --color-primary: #7c3aed; /* roxo */
+  --color-primary-strong: #5b21b6;
+  --color-secondary: #f97316; /* laranja */
+  --color-accent: #fde047; /* amarelo */
+  --color-pink: #ec4899;
+  --color-green: #22c55e;
+  --color-cyan: #06b6d4;
+
+  /* Paleta categórica para gráficos e pessoas (ordem estável) */
+  --chart-1: #7c3aed;
+  --chart-2: #f97316;
+  --chart-3: #06b6d4;
+  --chart-4: #ec4899;
+  --chart-5: #22c55e;
+  --chart-6: #eab308;
+  --chart-7: #3b82f6;
+  --chart-8: #ef4444;
+
+  /* Superfícies e texto (tema claro) */
+  --color-bg: #fff7ed;
+  --color-surface: #ffffff;
+  --color-surface-alt: #f5f3ff;
+  --color-text: #1c1917;
+  --color-text-muted: #57534e;
+  --color-border: #e7e5e4;
+  --color-focus: #2563eb;
+  --color-heading: var(--color-primary);
+
+  /* Tipografia */
+  --font-sans:
+    system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif,
+    'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
+  --font-display: var(--font-sans);
+  --font-mono: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 2rem;
+  --text-3xl: clamp(2.25rem, 6vw, 3.5rem);
+  --text-hero: clamp(2.75rem, 10vw, 5.5rem);
+  --weight-regular: 400;
+  --weight-bold: 700;
+  --weight-black: 900;
+
+  /* Espaçamento, raio, sombra */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 1rem;
+  --radius-lg: 1.5rem;
+  --radius-full: 999px;
+  --shadow-card: 0 8px 24px rgb(28 25 23 / 0.12);
+
+  /* Movimento (respeitar prefers-reduced-motion) */
+  --duration-fast: 150ms;
+  --duration-base: 300ms;
+  --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #1a1033;
+    --color-surface: #261a47;
+    --color-surface-alt: #31225c;
+    --color-text: #fafaf9;
+    --color-text-muted: #d6d3d1;
+    --color-border: #44376b;
+    --color-focus: #93c5fd;
+    --color-heading: var(--color-accent);
+    --shadow-card: 0 8px 24px rgb(0 0 0 / 0.4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+body {
+  min-height: 100dvh;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.placeholder {
+  display: grid;
+  place-content: center;
+  gap: var(--space-4);
+  min-height: 100dvh;
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+}
+
+.placeholder h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-hero);
+  font-weight: var(--weight-black);
+  line-height: 1;
+  color: var(--color-heading);
+}
+
+.placeholder p {
+  margin: 0;
+  max-width: 32ch;
+  font-size: var(--text-lg);
+  color: var(--color-text-muted);
+}
