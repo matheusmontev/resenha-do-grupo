@@ -21,7 +21,7 @@
  * - **Resposta (D3):** uma mensagem é "resposta" quando o autor é diferente do autor da mensagem anterior
  *   **e** a pausa entre as duas é < 6 h. Pausa ≥ 6 h (ou a 1ª mensagem da conversa) é "início de conversa",
  *   nunca resposta. Timestamps iguais mantêm a ordem do arquivo.
- * - **Silêncio de 0 h (D4):** mensagens no mesmo minuto geram intervalo de 0 h, que é válido.
+ * - **Silêncio de 0 h (D4):** mensagens com o mesmo timestamp geram intervalo de 0 h, que é válido.
  * - **Link compartilhável (D1):** ver o JSDoc de `ChatStats`; palavras nunca vão para o link.
  */
 
@@ -222,9 +222,10 @@ export interface PersonStats {
   /**
    * Mediana, em minutos, do tempo das respostas desta pessoa; `null` se nunca respondeu.
    *
-   * Usa exatamente o mesmo conjunto de respostas de `ChatStats.replyPairs` (D3: autor diferente do da
-   * mensagem anterior e pausa < 6 h). Cada resposta vale a diferença, em minutos, entre a mensagem dela
-   * e a mensagem anterior. Logo fica em `[0, 360)`; 0 é válido (mesmo minuto).
+   * Usa TODAS as respostas desta pessoa pela regra D3 (autor diferente do da mensagem anterior e
+   * pausa < 6 h) — a mesma regra que gera `ChatStats.replyPairs`, mas `replyPairs` guarda só o top 20 de
+   * pares. Cada resposta vale a diferença, em minutos, entre a mensagem dela e a mensagem anterior.
+   * Logo fica em `[0, 360)` e nunca passa de `longestSilence.hours × 60`; 0 é válido (mesmo timestamp).
    */
   medianReplyMinutes: number | null;
   /** Mensagens por hora do dia (24 posições, 0 = meia-noite). */
@@ -354,7 +355,7 @@ export interface ChatStats {
     days: number;
   };
   /**
-   * Maior intervalo entre duas mensagens consecutivas. 0 h é válido (mensagens no mesmo minuto, D4).
+   * Maior intervalo entre duas mensagens consecutivas. 0 h é válido (mensagens com o mesmo timestamp, D4).
    * Com menos de 2 mensagens (não deve acontecer, por D2): `{ start: range.start, end: range.start, hours: 0 }`.
    * Se houver algum dia do período sem mensagem (`totals.activeDays < range.days`), `hours ≥ 24`.
    */
@@ -368,8 +369,9 @@ export interface ChatStats {
   };
   /**
    * Quem responde quem: `count` = número de respostas (D3) de `from` a uma mensagem de `to`, isto é,
-   * `from` mandou a mensagem seguinte à de `to` com pausa < 6 h. Mesmo conjunto de respostas usado em
-   * `PersonStats.medianReplyMinutes`. Top 20 pares com `count ≥ 1`, por `count` desc
+   * `from` mandou a mensagem seguinte à de `to` com pausa < 6 h. Mesma regra de resposta usada em
+   * `PersonStats.medianReplyMinutes` (que considera todas as respostas, não só as dos pares listados).
+   * Top 20 pares com `count ≥ 1`, por `count` desc
    * (empate → `from`, depois `to`, `localeCompare` pt-BR).
    */
   replyPairs: { from: string; to: string; count: number }[];

@@ -16,6 +16,8 @@ const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 /** Respostas têm pausa < 6 h (D3); logo toda mediana de resposta fica abaixo disto. */
 const MAX_REPLY_MINUTES = 6 * 60;
+/** Folga para a mediana arredondada (ex.: 1 casa decimal) ao compará-la com o maior silêncio. */
+const MEDIAN_TOLERANCE_MIN = 0.1;
 /** Limite de meses em `byMonth` (100 anos), para o laço nunca ficar gigante com dados absurdos. */
 const MAX_MONTHS = 1200;
 /** Maior timestamp que `Date` aceita (±8,64e15 ms). */
@@ -241,12 +243,14 @@ export function checkChatStats(stats: ChatStats): string[] {
     }
 
     if (real(`${tag} laughRate`, p.laughRate)) {
+      if (p.laughRate < 0 || p.laughRate > 1) fail(`${tag} laughRate fora de [0, 1]: obtido ${p.laughRate}`);
       const expectedRate = p.messages ? p.laughs / p.messages : 0;
       if (Math.abs(p.laughRate - expectedRate) > 1e-9) {
         fail(`${tag} laughRate ≠ laughs/messages: esperado ${expectedRate}, obtido ${p.laughRate}`);
       }
     }
     if (real(`${tag} avgWordsPerMessage`, p.avgWordsPerMessage)) {
+      if (p.avgWordsPerMessage < 0) fail(`${tag} avgWordsPerMessage < 0: obtido ${p.avgWordsPerMessage}`);
       const expectedAvg = textMessages > 0 ? p.words / textMessages : 0;
       if (Math.abs(p.avgWordsPerMessage - expectedAvg) > 0.01) {
         fail(`${tag} avgWordsPerMessage incoerente: esperado ${expectedAvg}, obtido ${p.avgWordsPerMessage}`);
@@ -321,6 +325,17 @@ export function checkChatStats(stats: ChatStats): string[] {
     if (replyPairsComplete && from === 0 && median !== null) {
       fail(`${tag} medianReplyMinutes = ${show(median)}, mas não tem nenhuma resposta em replyPairs (D3)`);
     }
+    // A 1ª mensagem de cada pessoa nunca continua uma mensagem dela mesma: é início de conversa ou resposta.
+    if (replyPairsComplete && p.messages >= 1 && p.conversationStarts + from < 1) {
+      fail(
+        `${tag} sem início de conversa nem resposta: a 1ª mensagem da pessoa tem de ser uma das duas (D3); ` +
+          `conversationStarts=${p.conversationStarts}, respostas em replyPairs=${from}`,
+      );
+    }
+  }
+  // A 1ª mensagem da conversa sempre conta como início (D3).
+  if (people.length && totals.messages >= 1 && totalOf((p) => p.conversationStarts) < 1) {
+    fail('soma de conversationStarts = 0: a 1ª mensagem da conversa sempre é início de conversa (D3)');
   }
   if (people.length) {
     const first = Math.min(...people.map((p) => p.firstMessageAt));
@@ -383,7 +398,7 @@ export function checkChatStats(stats: ChatStats): string[] {
       months.push(monthKey(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth() + i, 1)));
     }
     const got = stats.byMonth.map((m) => m.key);
-    if (got.join() !== months.join()) {
+    if (got.length !== months.length || got.some((key, i) => key !== months[i])) {
       fail(
         `byMonth deve cobrir ${months[0]}..${months.at(-1)} sem buracos: ` +
           `esperado ${months.length} meses, obtido [${got.join(', ')}]`,
@@ -421,7 +436,10 @@ export function checkChatStats(stats: ChatStats): string[] {
   const busiest = parseIsoDay(stats.busiestDay.date);
   count('busiestDay.count', stats.busiestDay.count, 1);
   if (Number.isNaN(busiest) || busiest < dayStart(range.start) || busiest > range.end) {
-    fail('busiestDay fora do período');
+    fail(
+      `busiestDay.date fora do período: obtido ${show(stats.busiestDay.date)}, esperado entre ` +
+        `${new Date(dayStart(range.start)).toISOString().slice(0, 10)} e ${new Date(range.end).toISOString().slice(0, 10)}`,
+    );
   } else {
     const monthTotal = stats.byMonth.find((m) => m.key === monthKey(busiest))?.count ?? 0;
     if (stats.busiestDay.count > monthTotal) {
@@ -474,6 +492,17 @@ export function checkChatStats(stats: ChatStats): string[] {
     real('longestSilence.hours', silence.hours),
   ].every(Boolean);
   if (silenceOk) {
+    if (silence.hours < 0) fail(`longestSilence.hours < 0: obtido ${silence.hours}`);
+    // Toda resposta é um intervalo entre mensagens consecutivas, logo nenhuma mediana passa do maior silêncio.
+    for (const p of people) {
+      const median = p.medianReplyMinutes;
+      if (median !== null && Number.isFinite(median) && median > silence.hours * 60 + MEDIAN_TOLERANCE_MIN) {
+        fail(
+          `[${p.name}] medianReplyMinutes maior que o maior silêncio: ${median} min > ` +
+            `${silence.hours * 60} min (longestSilence.hours × 60)`,
+        );
+      }
+    }
     if (silence.start < range.start || silence.end > range.end || silence.end < silence.start) {
       fail(
         `longestSilence fora do período: start=${silence.start}, end=${silence.end}, ` +
@@ -521,7 +550,7 @@ export function checkChatStats(stats: ChatStats): string[] {
       );
     }
   });
-  const repeatedPairs = duplicates(stats.replyPairs.map((r) => `${r.from} → ${r.to}`));
+  const repeatedPairs = duplicates(stats.replyPairs.map((r) => JSON.stringify([r.from, r.to])));
   if (repeatedPairs.length) fail(`replyPairs com par repetido: ${repeatedPairs.map(show).join(', ')}`);
 
   // Eventos

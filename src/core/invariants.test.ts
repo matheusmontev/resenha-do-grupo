@@ -314,7 +314,9 @@ describe('checkChatStats aceita casos de borda válidos', () => {
 
     const dataInexistente = clone(comum);
     dataInexistente.busiestDay.date = '2027-02-29';
-    expect(checkChatStats(dataInexistente)).toContain('busiestDay fora do período');
+    expect(checkChatStats(dataInexistente)).toContainEqual(
+      expect.stringMatching(/^busiestDay.date fora do período/),
+    );
   });
 
   it('empate em mensagens: ordem por nome (pt-BR) é aceita', () => {
@@ -572,13 +574,13 @@ const statsMutations: Mutation[] = [
     'busiestDay antes do início',
     reportGrupo,
     (r) => (r.stats.busiestDay.date = '2025-11-30'),
-    /busiestDay fora do período/,
+    /busiestDay.date fora do período/,
   ],
   [
     'busiestDay com data impossível',
     reportGrupo,
     (r) => (r.stats.busiestDay.date = '2026-02-30'),
-    /busiestDay fora do período/,
+    /busiestDay.date fora do período/,
   ],
   [
     'busiestDay.count > mensagens do mês',
@@ -1283,5 +1285,107 @@ describe('mensagens de erro dizem campo, pessoa e valores', () => {
     expect(checkChatStats(r.stats)).toContain(
       `byWeekday[0] ≠ soma das pessoas: esperado ${got - 1}, obtido ${got}`,
     );
+  });
+});
+
+describe('ciclo 3: re-checagem', () => {
+  const sameTs = () =>
+    fromMessages(
+      [
+        ['Ana', '2026-05-01 10:00'],
+        ['Bia', '2026-05-01 10:00'],
+      ],
+      false,
+    );
+  const setMedian = (s: ChatStats, name: string, value: number | null) => {
+    s.people.find((p) => p.name === name)!.medianReplyMinutes = value;
+    const others = s.pair!.medianReplyMinutes.filter((c) => c.key !== name);
+    s.pair!.medianReplyMinutes = value === null ? others : [...others, { key: name, count: value }];
+  };
+
+  it('dupla com 2 mensagens no mesmo timestamp é válida', () => {
+    expect(checkChatStats(sameTs())).toEqual([]);
+  });
+
+  it('zerar todos os inícios é rejeitado: a 1ª mensagem da conversa sempre é início (D3)', () => {
+    const s = sameTs();
+    for (const p of s.people) p.conversationStarts = 0;
+    s.pair!.starts = s.pair!.starts.map((c) => ({ ...c, count: 0 }));
+    expect(joined(checkChatStats(s))).toMatch(/soma de conversationStarts = 0/);
+  });
+
+  it('remover a única resposta é rejeitado: a 1ª mensagem da pessoa é início ou resposta (D3)', () => {
+    const s = sameTs();
+    s.replyPairs = [];
+    setMedian(s, 'Bia', null);
+    expect(joined(checkChatStats(s))).toMatch(/\[Bia\] sem início de conversa nem resposta/);
+  });
+
+  it('mediana maior que o maior silêncio é rejeitada', () => {
+    const s = sameTs();
+    setMedian(s, 'Bia', 1);
+    expect(joined(checkChatStats(s))).toMatch(/\[Bia\] medianReplyMinutes maior que o maior silêncio/);
+  });
+
+  it('pares com "→" no nome não são confundidos com pares repetidos', () => {
+    const s = fromMessages(
+      [
+        ['Nando', '2026-05-01 10:00'],
+        ['Ana → Bia', '2026-05-01 10:01'],
+        ['Bia → Nando', '2026-05-01 10:02'],
+        ['Ana', '2026-05-01 10:03'],
+      ],
+      true,
+    );
+    expect(s.replyPairs).toContainEqual({ from: 'Ana → Bia', to: 'Nando', count: 1 });
+    expect(s.replyPairs).toContainEqual({ from: 'Ana', to: 'Bia → Nando', count: 1 });
+    expect(checkChatStats(s)).toEqual([]);
+  });
+
+  it('par realmente repetido continua rejeitado', () => {
+    const s = sameTs();
+    s.replyPairs = [...s.replyPairs, ...s.replyPairs];
+    expect(joined(checkChatStats(s))).toMatch(/replyPairs com par repetido/);
+  });
+
+  it('negativos minúsculos não passam pela tolerância', () => {
+    const rate = sameTs();
+    rate.people[0]!.laughRate = -1e-10;
+    expect(joined(checkChatStats(rate))).toMatch(/laughRate fora de \[0, 1\]/);
+
+    const avg = sameTs();
+    avg.people[0]!.avgWordsPerMessage = -0.005;
+    expect(joined(checkChatStats(avg))).toMatch(/avgWordsPerMessage < 0/);
+
+    const silence = sameTs();
+    silence.longestSilence.hours = -1e-7;
+    silence.pair!.longestCallOrSilenceHours = -1e-7;
+    expect(joined(checkChatStats(silence))).toMatch(/longestSilence.hours < 0/);
+  });
+
+  it('byMonth com dois meses fundidos numa chave é rejeitado', () => {
+    const r = clone(reportGrupo);
+    const [m0, m1, ...rest] = r.stats.byMonth;
+    r.stats.byMonth = [{ key: `${m0!.key},${m1!.key}`, count: m0!.count + m1!.count }, ...rest];
+    expect(joined(checkChatStats(r.stats))).toMatch(/byMonth deve cobrir/);
+  });
+
+  it('busiestDay fora do período diz a data recebida e o intervalo esperado', () => {
+    const s = fromMessages(
+      [
+        ['Ana', '2026-03-10 09:00'],
+        ['Bia', '2026-03-10 09:05'],
+      ],
+      false,
+    );
+    s.busiestDay.date = '2026-03-11';
+    expect(checkChatStats(s)).toContain(
+      'busiestDay.date fora do período: obtido "2026-03-11", esperado entre 2026-03-10 e 2026-03-10',
+    );
+  });
+
+  it('os mocks continuam válidos com as regras novas', () => {
+    expect(checkReport(reportGrupo)).toEqual([]);
+    expect(checkReport(reportDupla)).toEqual([]);
   });
 });

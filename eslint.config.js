@@ -7,7 +7,14 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 /** Núcleo sem DOM: roda no Web Worker e nos testes em Node (ver tsconfig.core.json). */
-const coreFiles = ['src/core/**', 'src/worker/**', 'src/mocks/**', 'tests/**/*.test.ts', 'tests/fixtures/**'];
+const coreFiles = [
+  'src/core/**',
+  'src/worker/**',
+  'src/mocks/**',
+  'src/**/*.test.ts',
+  'tests/**/*.ts',
+  'tests/fixtures/**',
+];
 
 export default defineConfig([
   globalIgnores(['dist', 'coverage', 'node_modules']),
@@ -39,6 +46,7 @@ export default defineConfig([
   {
     // Núcleo e worker: só globais de Web Worker, e nada de DOM mesmo que o tipo exista.
     files: coreFiles,
+    ignores: ['tests/setup-ui.ts'],
     languageOptions: { globals: globals.worker },
     rules: {
       'no-restricted-globals': [
@@ -49,6 +57,11 @@ export default defineConfig([
         })),
       ],
     },
+  },
+  {
+    // Setup dos testes de UI: roda no jsdom.
+    files: ['tests/setup-ui.ts'],
+    languageOptions: { globals: globals.browser },
   },
   {
     files: ['vite.config.ts'],

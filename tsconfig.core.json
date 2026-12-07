@@ -27,5 +27,6 @@
     "noUncheckedSideEffectImports": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/core", "src/worker", "src/mocks", "tests/**/*.test.ts", "tests/fixtures"]
+  "include": ["src/core", "src/worker", "src/mocks", "src/**/*.test.ts", "tests/**/*.ts", "tests/fixtures"],
+  "exclude": ["tests/setup-ui.ts"]
 }

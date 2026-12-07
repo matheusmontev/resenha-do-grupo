@@ -28,5 +28,5 @@
     "forceConsistentCasingInFileNames": true
   },
   "include": ["src", "tests/setup-ui.ts", "tests/**/*.tsx"],
-  "exclude": ["src/core", "src/worker", "src/mocks"]
+  "exclude": ["src/core", "src/worker", "src/mocks", "src/**/*.test.ts"]
 }
