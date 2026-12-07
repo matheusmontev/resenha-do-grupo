@@ -159,7 +159,7 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
   /** Cabeçalhos válidos com o 1º campo > 12 (só existem em dd/mm). */
   let dayAbove12 = 0;
   for (let i = 0; i < total; i++) {
-    report((i / total) * 0.6);
+    if ((i & 255) === 0) report((i / total) * 0.6);
     const original = lines[i] ?? '';
     const special = hasSpecialChars(original);
     const header = matchHeader(clean(original, special), platform);
@@ -190,15 +190,30 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
   // Nomes com ": " citados em linhas de sistema (ex.: "Ana adicionou Equipe: Vendas"), para separar o
   // autor certo em "Equipe: Vendas: oi".
   const colonNames: string[] = [];
+  const collectColonNames = (line: string): void => {
+    const m = classifySystem(stripBidi(line));
+    for (const name of [m?.actor, ...(m?.targets ?? [])]) {
+      if (name !== undefined && name.includes(': ')) colonNames.push(name);
+    }
+  };
+  // Android: o "autor" bruto é uma frase de sistema ("Ana adicionou Equipe")? Guardado por autor.
+  const systemPhrase = new Map<string, boolean>();
+  const isSystemPhrase = (author: string): boolean => {
+    let v = systemPhrase.get(author);
+    if (v === undefined) {
+      v = classifySystem(stripBidi(author)) !== null;
+      systemPhrase.set(author, v);
+    }
+    return v;
+  };
   for (const h of heads) {
     const split = splitAuthor(h.rest);
     if (split === null) {
-      const m = classifySystem(stripBidi(h.rest));
-      for (const name of [m?.actor, ...(m?.targets ?? [])]) {
-        if (name !== undefined && name.includes(': ')) colonNames.push(name);
-      }
+      collectColonNames(h.rest);
     } else if (platform === 'android') {
       rawAuthorCount.set(split.author, (rawAuthorCount.get(split.author) ?? 0) + 1);
+      // "Ana adicionou Equipe: Vendas" também tem ": " e cai aqui.
+      if (isSystemPhrase(split.author)) collectColonNames(h.rest);
     }
   }
   colonNames.sort((a, b) => b.length - a.length);
@@ -210,7 +225,6 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
   // ---- 2ª passada: mensagens e eventos ----
   const entries: Entry[] = [];
   const names = new Map<string, string>();
-  const authorLooksSystem = new Map<string, boolean>();
   /** iPhone: quem assina linhas de sistema que falam de OUTRA pessoa (sinal de ser o nome do grupo). */
   const groupSigners = new Set<string>();
   let english = 0;
@@ -240,7 +254,7 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
   for (let h = 0; h < heads.length; h++) {
     const head = heads[h];
     if (head === undefined) continue;
-    report(0.6 + (h / heads.length) * 0.4);
+    if ((h & 255) === 0) report(0.6 + (h / heads.length) * 0.4);
     const { ts, rest } = head;
     const end = heads[h + 1]?.i ?? total;
 
@@ -263,12 +277,7 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
     } else if (platform === 'android') {
       // "Ana fixou uma mensagem: …", "Ana mudou a descrição do grupo para: …": o "autor" já é uma
       // frase de sistema. Vale o modelo completo de `classifySystem`, salvo participante frequente.
-      let looksSystem = authorLooksSystem.get(split.author);
-      if (looksSystem === undefined) {
-        looksSystem = classifySystem(stripBidi(split.author)) !== null && !frequentAuthor(split.author);
-        authorLooksSystem.set(split.author, looksSystem);
-      }
-      if (looksSystem) {
+      if (isSystemPhrase(split.author) && !frequentAuthor(split.author)) {
         const raw = stripBidi(rest).trim();
         const match = classifySystem(raw) ?? classifySystem(stripBidi(split.author)) ?? { kind: 'other' };
         portuguese++;

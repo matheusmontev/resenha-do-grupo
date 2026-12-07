@@ -62,6 +62,9 @@ const VIEW_ONCE_PHRASE =
 const ENGLISH_MESSAGE =
   /^(?:<Media omitted>|(?:image|video|audio|sticker|GIF|document|Contact card) omitted|This message was deleted\.?|You deleted this message\.?|Missed (?:voice|video) call|POLL:|location: https?:\/\/\S+|\S+ \(file attached\)|(?:.+ )?<attached: [^<>]+>|.*<This message was edited>)$/;
 
+/** Palavras que todo marcador de `ENGLISH_MESSAGE` contém (atalho barato antes da regex completa). */
+const ENGLISH_HINT = /omitted|deleted|attached|edited>|call|POLL:|location:/;
+
 /** Linhas de sistema em inglês (linha sem autor, ou corpo com U+200E no iPhone). */
 const ENGLISH_SYSTEM =
   /^(?:Messages and calls are end-to-end encrypted\b.*|.+ joined using this group's invite link\.?|.+ (?:added|removed) .+|.+ left\.?|.+ created group .+|.+ changed (?:the subject|this group's icon|the group description|their phone number)\b.*|.+ security code with .+ changed\b.*|Your security code with .+ changed\b.*)$/;
@@ -133,7 +136,7 @@ export function classifyContent(first: string): MessageKind {
   }
   const hidden = HIDDEN_IOS.exec(s);
   if (hidden?.[1] !== undefined) return kindFromHiddenWord(hidden[1]);
-  if (HIDDEN_DOCUMENT_NAMED.test(s)) return 'document';
+  if (s.includes('documento o') && HIDDEN_DOCUMENT_NAMED.test(s)) return 'document';
   if (DELETED.test(s)) return 'deleted';
   if (LOCATION.test(s)) return 'location';
   if (POLL.test(s)) return 'poll';
@@ -144,7 +147,8 @@ export function classifyContent(first: string): MessageKind {
 /** `true` se o corpo inteiro da mensagem é um marcador de exportação em inglês. */
 export function isEnglishMessageMarker(content: string): boolean {
   const s = content.trim();
-  return s.length <= 600 && ENGLISH_MESSAGE.test(s);
+  // Atalho barato antes da regex: todo marcador em inglês tem uma destas palavras.
+  return s.length <= 600 && ENGLISH_HINT.test(s) && ENGLISH_MESSAGE.test(s);
 }
 
 /** `true` se a linha de sistema está em inglês. */

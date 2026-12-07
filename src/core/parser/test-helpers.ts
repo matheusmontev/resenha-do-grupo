@@ -4,7 +4,8 @@ import type { ParsedChat, SystemEventKind } from '../types.ts';
 const INVISIBLE = new RegExp('[\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF\\u202F\\u00A0]');
 /** Marcas de direção/BOM que não podem sobrar no `raw` dos eventos. */
 const BIDI = new RegExp('[\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF]');
-const EDITED_MARKER = /<(?:Mensagem editada|Esta mensagem foi editada)\.?>/;
+/** Marcador que sobrou no FIM do texto (no meio, é texto que a pessoa escreveu). */
+const EDITED_MARKER = /<(?:Mensagem editada|Esta mensagem foi editada)\.?>\s*$/;
 const GROUP_EVENTS: ReadonlySet<SystemEventKind> = new Set([
   'created',
   'added',
