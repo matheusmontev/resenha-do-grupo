@@ -30,8 +30,10 @@ const MAX_LABELS = 12;
  */
 export function ColumnChart({ data, ariaLabel, tableHeaders }: ColumnChartProps) {
   const n = Math.max(data.length, 1);
-  const max = Math.max(0, ...data.map((d) => d.value));
-  const peak = max > 0 ? argMax(data.map((d) => d.value)) : -1;
+  // U3: valores não finitos viram coluna vazia e não entram no máximo nem no pico.
+  const values = data.map((d) => (Number.isFinite(d.value) ? d.value : 0));
+  const max = Math.max(0, ...values);
+  const peak = max > 0 ? argMax(values) : -1;
   const step = Math.ceil(n / MAX_LABELS);
 
   return (
@@ -46,7 +48,8 @@ export function ColumnChart({ data, ariaLabel, tableHeaders }: ColumnChartProps)
         >
           <line className="chart-baseline" x1={0} x2={n * 10} y1={100} y2={100} />
           {data.map((d, i) => {
-            const h = max > 0 && d.value > 0 ? Math.max(1.5, (d.value / max) * 100) : 0;
+            const v = values[i]!;
+            const h = max > 0 && v > 0 ? Math.max(1.5, (v / max) * 100) : 0;
             return (
               <rect
                 key={`${d.label}-${i}`}
@@ -68,12 +71,10 @@ export function ColumnChart({ data, ariaLabel, tableHeaders }: ColumnChartProps)
         >
           {data.map((d, i) => (
             <span key={`${d.label}-${i}`} className={i === peak ? 'is-peak' : undefined}>
-              {i % step === 0 ? (
-                <>
-                  {d.label}
-                  {d.sub && <small>{d.sub}</small>}
-                </>
-              ) : null}
+              {/* O mês aparece a cada `step` colunas; a linha do ano (`sub`) aparece SEMPRE que existir,
+                  para nunca sumir a virada de ano (ex.: "jan / 2026" numa coluna pulada). */}
+              {i % step === 0 ? d.label : d.sub ? ' ' : null}
+              {d.sub && <small>{d.sub}</small>}
             </span>
           ))}
         </div>

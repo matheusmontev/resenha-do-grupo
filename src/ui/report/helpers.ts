@@ -88,12 +88,45 @@ export const SECTION_TITLES: Record<SectionId, string> = {
 export function visibleSections(report: Report): SectionId[] {
   const { stats } = report;
   const ids: SectionId[] = ['capa'];
-  if (stats.isGroup) ids.push('podio');
-  else ids.push('frente-a-frente');
+  if (stats.isGroup) {
+    if (stats.people.length > 0) ids.push('podio');
+  } else if (stats.people.length >= 2) {
+    // "Frente a frente" só existe com as duas pessoas (D2); sem elas a seção não renderiza.
+    ids.push('frente-a-frente');
+  }
   ids.push('ritmo', 'conteudo');
-  if (stats.isGroup) ids.push('interacao');
+  if (stats.isGroup && stats.people.length > 0) ids.push('interacao');
   ids.push('marcos');
   if (report.trophies.length > 0) ids.push('trofeus');
   if (report.profiles.length > 0) ids.push('perfis');
   return ids;
+}
+
+/** Maior valor finito da lista (0 se não houver). Um `NaN` nunca contamina o máximo. */
+export function finiteMax(values: readonly number[]): number {
+  let max = 0;
+  for (const v of values) if (Number.isFinite(v) && v > max) max = v;
+  return max;
+}
+
+/**
+ * Largura da barra em % (U3): valor não finito, ≤ 0 ou máximo 0 → 0%; valor positivo ganha no mínimo
+ * `minPct` para continuar visível.
+ */
+export function barPercent(value: number, max: number, minPct = 2): number {
+  if (!Number.isFinite(value) || !Number.isFinite(max) || value <= 0 || max <= 0) return 0;
+  return Math.min(100, Math.max(minPct, (value / max) * 100));
+}
+
+/** Índice do maior valor positivo e finito (o primeiro, em empate); -1 se não houver pico (tudo 0 ou inválido). */
+export function peakIndex(values: readonly number[]): number {
+  let best = -1;
+  let bestValue = 0;
+  values.forEach((v, i) => {
+    if (Number.isFinite(v) && v > bestValue) {
+      best = i;
+      bestValue = v;
+    }
+  });
+  return best;
 }

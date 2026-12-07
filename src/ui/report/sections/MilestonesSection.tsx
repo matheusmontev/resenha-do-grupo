@@ -7,6 +7,7 @@ import {
   plural,
   weekdayOfIsoDay,
 } from '../../format.ts';
+import { finiteMax, joinNames } from '../helpers.ts';
 import { Section } from '../Section.tsx';
 
 interface Milestone {
@@ -21,7 +22,10 @@ export function MilestonesSection({ report }: { report: Report }) {
   const { stats } = report;
   const { longestStreak, busiestDay, longestSilence, totals, events } = stats;
 
-  const topDeleter = [...stats.people].sort((a, b) => b.deleted - a.deleted)[0];
+  // Quem mais apagou, com todos os empatados.
+  const maxDeleted = finiteMax(stats.people.map((p) => p.deleted));
+  const topDeleters =
+    maxDeleted > 0 ? stats.people.filter((p) => p.deleted === maxDeleted).map((p) => p.name) : [];
   const weekday = weekdayOfIsoDay(busiestDay.date);
 
   const items: Milestone[] = [
@@ -54,9 +58,11 @@ export function MilestonesSection({ report }: { report: Report }) {
       title: 'Mensagens apagadas',
       value: formatNumber(totals.deleted),
       detail:
-        totals.deleted > 0 && topDeleter && topDeleter.deleted > 0
-          ? `Quem mais apagou: ${topDeleter.name} (${formatNumber(topDeleter.deleted)}).`
-          : 'Ninguém se arrependeu de nada. Ou disfarçou bem.',
+        topDeleters.length === 1
+          ? `Quem mais apagou: ${topDeleters[0]} (${formatNumber(maxDeleted)}).`
+          : topDeleters.length > 1
+            ? `Empate entre ${joinNames(topDeleters)}, com ${formatNumber(maxDeleted)} cada.`
+            : 'Ninguém se arrependeu de nada. Ou disfarçou bem.',
     },
     {
       emoji: '✏️',
@@ -69,7 +75,8 @@ export function MilestonesSection({ report }: { report: Report }) {
   if (stats.isGroup) {
     const arrivals = events.joined + events.added;
     const departures = events.left + events.removed;
-    if (arrivals + departures + events.renamed > 0) {
+    const movements = arrivals + departures + events.renamed;
+    if (movements > 0) {
       const parts = [
         arrivals > 0 ? plural(arrivals, 'entrada', 'entradas') : null,
         departures > 0 ? plural(departures, 'saída', 'saídas') : null,
@@ -78,7 +85,8 @@ export function MilestonesSection({ report }: { report: Report }) {
       items.push({
         emoji: '🚪',
         title: 'Entra e sai',
-        value: formatNumber(arrivals + departures),
+        // Conta também as trocas de nome: só renomear não pode aparecer como "0".
+        value: plural(movements, 'movimentação', 'movimentações'),
         detail: `${parts.join(', ')}.`,
       });
     }

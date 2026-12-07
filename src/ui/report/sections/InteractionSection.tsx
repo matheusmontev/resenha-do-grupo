@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import type { Report } from '../../../core/types.ts';
 import { formatMinutes, plural } from '../../format.ts';
-import { joinNames, peopleIndex, personColor } from '../helpers.ts';
+import { barPercent, finiteMax, joinNames, peopleIndex, personColor } from '../helpers.ts';
 import { RankList } from '../RankList.tsx';
 import { Section } from '../Section.tsx';
 
@@ -28,7 +28,7 @@ export function InteractionSection({ report }: { report: Report }) {
   const pairs = stats.replyPairs;
   const pairsCollapsible = pairs.length > PAIRS_LIMIT + 2;
   const shownPairs = pairsCollapsible && !allPairs ? pairs.slice(0, PAIRS_LIMIT) : pairs;
-  const maxPair = Math.max(0, ...pairs.map((r) => r.count));
+  const maxPair = finiteMax(pairs.map((r) => r.count));
 
   return (
     <Section
@@ -40,17 +40,23 @@ export function InteractionSection({ report }: { report: Report }) {
         <div className="rsec-block">
           <h3 className="rsec-subtitle">Quem puxa conversa</h3>
           <p className="rsec-note">Primeira mensagem depois de 6 horas ou mais de silêncio.</p>
-          <RankList
-            label="Quem mais puxa conversa"
-            limit={5}
-            items={starters.map(({ p, i }) => ({
-              id: p.name,
-              name: p.name,
-              value: p.conversationStarts,
-              valueLabel: plural(p.conversationStarts, 'vez', 'vezes'),
-              color: personColor(i),
-            }))}
-          />
+          {starters.length > 0 ? (
+            <RankList
+              label="Quem mais puxa conversa"
+              limit={5}
+              items={starters.map(({ p, i }) => ({
+                id: p.name,
+                name: p.name,
+                value: p.conversationStarts,
+                valueLabel: plural(p.conversationStarts, 'vez', 'vezes'),
+                color: personColor(i),
+              }))}
+            />
+          ) : (
+            <p className="rsec-note">
+              Ninguém precisou quebrar um silêncio de 6 horas. O papo nunca esfriou.
+            </p>
+          )}
         </div>
 
         <div className="rsec-block">
@@ -86,7 +92,7 @@ export function InteractionSection({ report }: { report: Report }) {
           <h3 className="rsec-subtitle">Quem responde quem</h3>
           <ol id={pairsId} className="pair-list" aria-label="Duplas que mais trocam respostas">
             {shownPairs.map((r) => (
-              <li key={`${r.from}→${r.to}`} className="pair-row">
+              <li key={JSON.stringify([r.from, r.to])} className="pair-row">
                 <span className="pair-names">
                   <span className="pair-from" style={{ borderColor: personColor(index.get(r.from) ?? 0) }}>
                     {r.from}
@@ -101,10 +107,7 @@ export function InteractionSection({ report }: { report: Report }) {
                 </span>
                 <span className="pair-count">{plural(r.count, 'resposta', 'respostas')}</span>
                 <span className="rank-track" aria-hidden="true">
-                  <span
-                    className="rank-fill"
-                    style={{ width: `${maxPair > 0 ? (r.count / maxPair) * 100 : 0}%` }}
-                  />
+                  <span className="rank-fill" style={{ width: `${barPercent(r.count, maxPair)}%` }} />
                 </span>
               </li>
             ))}

@@ -2,7 +2,6 @@ import type { Report } from '../../../core/types.ts';
 import { ColumnChart } from '../../charts/ColumnChart.tsx';
 import { Heatmap } from '../../charts/Heatmap.tsx';
 import {
-  argMax,
   formatHour,
   formatMonthLong,
   formatMonthShort,
@@ -11,7 +10,7 @@ import {
   WEEKDAYS_LONG,
   WEEKDAYS_SHORT,
 } from '../../format.ts';
-import { hourTotals } from '../helpers.ts';
+import { hourTotals, peakIndex } from '../helpers.ts';
 import { Section } from '../Section.tsx';
 
 const msgs = (n: number) => plural(n, 'mensagem', 'mensagens');
@@ -28,7 +27,8 @@ export function ActivitySection({ report }: { report: Report }) {
     value: m.count,
     valueLabel: msgs(m.count),
   }));
-  const peakMonth = byMonth[argMax(byMonth.map((m) => m.count))];
+  // Só existe pico com pelo menos 1 mensagem: tudo zerado não vira "dia preferido: domingo".
+  const peakMonth = byMonth[peakIndex(byMonth.map((m) => m.count))];
 
   const weekdays = WEEKDAYS_SHORT.map((label, d) => ({
     label,
@@ -36,10 +36,10 @@ export function ActivitySection({ report }: { report: Report }) {
     value: byWeekday[d] ?? 0,
     valueLabel: msgs(byWeekday[d] ?? 0),
   }));
-  const peakDay = argMax(weekdays.map((d) => d.value));
+  const peakDay = peakIndex(weekdays.map((d) => d.value));
 
   const hours = hourTotals(heatmap);
-  const peakHour = argMax(hours);
+  const peakHour = peakIndex(hours);
   let peakCell = { d: 0, h: 0, v: 0 };
   heatmap.forEach((row, d) =>
     row.forEach((v, h) => {
@@ -55,7 +55,7 @@ export function ActivitySection({ report }: { report: Report }) {
     >
       <div className="rsec-block">
         <h3 className="rsec-subtitle">Mês a mês</h3>
-        {peakMonth && peakMonth.count > 0 && (
+        {peakMonth && (
           <p className="rsec-note">
             O mês mais agitado foi <strong>{formatMonthLong(peakMonth.key)}</strong>, com{' '}
             {msgs(peakMonth.count)}.
@@ -67,7 +67,7 @@ export function ActivitySection({ report }: { report: Report }) {
           ariaLabel={
             peakMonth
               ? `Mensagens por mês, ${months.length} ${months.length === 1 ? 'mês' : 'meses'}. Pico em ${formatMonthLong(peakMonth.key)}, com ${msgs(peakMonth.count)}.`
-              : 'Mensagens por mês: sem dados.'
+              : `Mensagens por mês, ${months.length} ${months.length === 1 ? 'mês' : 'meses'}, sem mensagens registradas.`
           }
         />
       </div>

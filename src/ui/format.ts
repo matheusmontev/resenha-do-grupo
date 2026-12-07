@@ -32,25 +32,33 @@ const monthLongFormat = new Intl.DateTimeFormat('pt-BR', {
   year: 'numeric',
 });
 
-/** "32.481" */
+/** Texto para valor ausente ou inválido (`NaN`, `Infinity`). */
+export const MISSING = '—';
+
+/** "32.481"; `—` se não for finito. */
 export function formatNumber(n: number): string {
-  return numberFormat.format(n);
+  return Number.isFinite(n) ? numberFormat.format(n) : MISSING;
 }
 
-/** "2,5" (no máximo 1 casa decimal). */
+/** "2,5" (no máximo 1 casa decimal); `—` se não for finito. */
 export function formatDecimal(n: number): string {
-  return decimalFormat.format(n);
+  return Number.isFinite(n) ? decimalFormat.format(n) : MISSING;
 }
 
-/** "37%" a partir de uma fração (0 a 1). Fatias pequenas, mas não nulas, viram "<1%". */
+/**
+ * "37%" a partir de uma fração (0 a 1). Fatias pequenas, mas não nulas, viram "<1%";
+ * quase tudo (mas não 100%) vira ">99%"; valor não finito vira `—`.
+ */
 export function formatPercent(fraction: number): string {
-  const f = Number.isFinite(fraction) ? fraction : 0;
-  if (f > 0 && f < 0.005) return '<1%';
-  return percentFormat.format(f);
+  if (!Number.isFinite(fraction)) return MISSING;
+  if (fraction > 0 && fraction < 0.01) return '<1%';
+  if (fraction < 1 && fraction >= 0.995) return '>99%';
+  return percentFormat.format(fraction);
 }
 
-/** Fração segura (0 quando o total é 0). */
+/** Fração segura (0 quando o total é 0; `NaN` se algum valor não for finito, para virar `—`). */
 export function share(part: number, total: number): number {
+  if (!Number.isFinite(part) || !Number.isFinite(total)) return Number.NaN;
   return total > 0 ? part / total : 0;
 }
 
@@ -66,12 +74,12 @@ function stripDot(s: string): string {
 
 /** Data de um timestamp: "1 de dez. de 2025". */
 export function formatDate(ts: number): string {
-  return dateFormat.format(new Date(ts));
+  return Number.isFinite(ts) ? dateFormat.format(new Date(ts)) : MISSING;
 }
 
 /** Data e hora de um timestamp: "10 de ago. de 2026, 01:12". */
 export function formatDateTime(ts: number): string {
-  return dateTimeFormat.format(new Date(ts));
+  return Number.isFinite(ts) ? dateTimeFormat.format(new Date(ts)) : MISSING;
 }
 
 /** Converte 'AAAA-MM-DD' em timestamp UTC (meia-noite). `NaN` se inválido. */
@@ -124,22 +132,35 @@ export const WEEKDAYS_LONG = [
   'sábado',
 ] as const;
 
-/** Duração em minutos: "menos de 1 min", "2,5 min", "1 h 20 min". */
+/**
+ * Duração em minutos: "menos de 1 min", "2,5 min", "1 h 20 min".
+ * Arredonda para a unidade exibida ANTES de decompor: 59,96 min → "1 h" (nunca "60 min"),
+ * 119,6 min → "2 h" (nunca "1 h 60 min").
+ */
 export function formatMinutes(minutes: number): string {
-  if (!Number.isFinite(minutes) || minutes < 0) return '—';
+  if (!Number.isFinite(minutes) || minutes < 0) return MISSING;
   if (minutes < 1) return 'menos de 1 min';
-  if (minutes < 60) return `${formatDecimal(minutes)} min`;
-  const h = Math.floor(minutes / 60);
-  const m = Math.round(minutes - h * 60);
+  const tenths = Math.round(minutes * 10) / 10;
+  if (tenths < 60) return `${formatDecimal(tenths)} min`;
+  const total = Math.round(minutes);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
 
-/** Duração em horas: "0 h", "38,5 h", "2 dias e 6 h". */
+/**
+ * Duração em horas: "0 h", "2 min" (abaixo de 1 h), "38,5 h", "2 dias e 6 h".
+ * Arredonda antes de decompor: 71,6 h → "3 dias" (nunca "2 dias e 24 h").
+ */
 export function formatHours(hours: number): string {
-  if (!Number.isFinite(hours) || hours < 0) return '—';
-  if (hours < 48) return `${formatDecimal(hours)} h`;
-  const days = Math.floor(hours / 24);
-  const rest = Math.round(hours - days * 24);
+  if (!Number.isFinite(hours) || hours < 0) return MISSING;
+  if (hours === 0) return '0 h';
+  if (hours < 1) return formatMinutes(hours * 60);
+  const tenths = Math.round(hours * 10) / 10;
+  if (tenths < 48) return `${formatDecimal(tenths)} h`;
+  const total = Math.round(hours);
+  const days = Math.floor(total / 24);
+  const rest = total % 24;
   const dayText = plural(days, 'dia', 'dias');
   return rest === 0 ? dayText : `${dayText} e ${rest} h`;
 }

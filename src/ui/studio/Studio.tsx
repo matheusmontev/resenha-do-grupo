@@ -48,11 +48,23 @@ export function Studio({
 }: StudioProps) {
   const pct = Math.round(Math.min(100, Math.max(0, Number.isFinite(progress) ? progress : 0)));
   const statusRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const previousStatus = useRef(status);
 
-  // Ao entrar em "processando" ou "erro", o foco vai para o painel (o botão de dentro some/aparece).
+  // Foco acompanha o estado (o botão focado some a cada troca):
+  // processando/erro → painel; de volta a idle (cancelar, tentar de novo) → seletor de arquivo.
   useEffect(() => {
-    if (status !== 'idle') statusRef.current?.focus();
+    const previous = previousStatus.current;
+    previousStatus.current = status;
+    if (previous === status) return;
+    if (status === 'idle') inputRef.current?.focus();
+    else statusRef.current?.focus();
   }, [status]);
+
+  // Montar já em processando/erro (ex.: a Tarefa 6 restaurando o estado) também leva o foco ao painel.
+  useEffect(() => {
+    if (previousStatus.current !== 'idle') statusRef.current?.focus();
+  }, []);
 
   return (
     <div className="studio">
@@ -64,7 +76,7 @@ export function Studio({
         </p>
       </header>
 
-      {status === 'idle' && <Dropzone onFile={onFile} />}
+      {status === 'idle' && <Dropzone onFile={onFile} inputRef={inputRef} />}
 
       {status === 'processing' && (
         <div

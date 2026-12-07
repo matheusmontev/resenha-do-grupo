@@ -18,14 +18,21 @@ export function StudioPage() {
   const [status, setStatus] = useState<StudioStatus>('idle');
   const [received, setReceived] = useState<{ name: string; size: number } | null>(null);
 
+  // U2: cancelar e tentar de novo limpam tudo (estado, arquivo recebido). Manter o estado do Estúdio
+  // entre navegações (sair e voltar para /estudio) fica para a Tarefa 6, junto com o worker.
+  function reset() {
+    setStatus('idle');
+    setReceived(null);
+  }
+
   return (
     <Studio
       status={status}
       progress={0}
       error={null}
       onFile={(file) => setReceived({ name: file.name, size: file.size })}
-      onCancel={() => setStatus('idle')}
-      onRetry={() => setStatus('idle')}
+      onCancel={reset}
+      onRetry={reset}
     >
       <div aria-live="polite">
         {received && (

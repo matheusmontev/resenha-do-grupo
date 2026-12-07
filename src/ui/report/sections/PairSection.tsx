@@ -19,12 +19,15 @@ interface DuelRow {
  * em "menos é melhor" (tempo de resposta), quem é mais rápido fica com a fatia maior.
  */
 function leftShare(row: DuelRow): number {
-  if (row.a === null && row.b === null) return 0.5;
-  if (row.a === null) return 0;
-  if (row.b === null) return 1;
-  const total = row.a + row.b;
+  // U3: valor não finito conta como "sem dado" (e aparece como "—").
+  const a = row.a !== null && Number.isFinite(row.a) && row.a >= 0 ? row.a : null;
+  const b = row.b !== null && Number.isFinite(row.b) && row.b >= 0 ? row.b : null;
+  if (a === null && b === null) return 0.5;
+  if (a === null) return 0;
+  if (b === null) return 1;
+  const total = a + b;
   if (total === 0) return 0.5;
-  return row.better === 'less' ? row.b / total : row.a / total;
+  return row.better === 'less' ? b / total : a / total;
 }
 
 /** Conversa a dois: as duas pessoas lado a lado, métrica por métrica. Substitui o pódio. */

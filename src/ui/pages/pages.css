@@ -290,7 +290,7 @@
   padding-block: var(--space-12);
 }
 
-.not-found-code {
+.not-found .not-found-code {
   margin: 0;
   font-size: clamp(5rem, 28vw, 12rem);
   font-weight: var(--weight-black);

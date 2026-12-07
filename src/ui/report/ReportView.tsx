@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Report } from '../../core/types.ts';
+import { ErrorBoundary } from '../layout/ErrorBoundary.tsx';
 import { SECTION_TITLES, visibleSections, type SectionId } from './helpers.ts';
 import { ActivitySection } from './sections/ActivitySection.tsx';
 import { ContentSection } from './sections/ContentSection.tsx';
@@ -32,6 +33,30 @@ function goToSection(id: SectionId) {
   document.getElementById(`secao-${id}`)?.focus({ preventScroll: true });
 }
 
+/** Chave estável por objeto `Report`: um relatório novo recomeça as seções que tinham dado erro. */
+const reportKeys = new WeakMap<Report, number>();
+let lastReportKey = 0;
+function reportKey(report: Report): number {
+  let key = reportKeys.get(report);
+  if (key === undefined) {
+    key = ++lastReportKey;
+    reportKeys.set(report, key);
+  }
+  return key;
+}
+
+/** No lugar de uma seção que quebrou: as outras continuam aparecendo. */
+function SectionError({ id }: { id: SectionId }) {
+  return (
+    <section className="rsec rsec-error" data-section-error={id} role="note" aria-label={SECTION_TITLES[id]}>
+      <p>
+        Não deu para mostrar <strong>{SECTION_TITLES[id]}</strong> com estes dados. O resto do relatório
+        continua aqui embaixo.
+      </p>
+    </section>
+  );
+}
+
 export interface ReportViewProps {
   report: Report;
 }
@@ -43,9 +68,12 @@ export interface ReportViewProps {
  */
 export function ReportView({ report }: ReportViewProps) {
   const ids = visibleSections(report).filter((id) => id !== 'capa');
+  const rk = reportKey(report);
   return (
     <article className="report" data-kind={report.stats.isGroup ? 'grupo' : 'dupla'}>
-      <CoverSection report={report} />
+      <ErrorBoundary key={`${rk}-capa`} fallback={<SectionError id="capa" />}>
+        <CoverSection report={report} />
+      </ErrorBoundary>
       <nav className="report-toc" aria-label="Seções do relatório">
         <ul>
           {ids.map((id) => (
@@ -59,7 +87,12 @@ export function ReportView({ report }: ReportViewProps) {
       </nav>
       {ids.map((id) => {
         const Component = SECTIONS[id];
-        return <Component key={id} report={report} />;
+        // Um boundary por seção: um dado estranho derruba só aquela seção, nunca a página inteira.
+        return (
+          <ErrorBoundary key={`${rk}-${id}`} fallback={<SectionError id={id} />}>
+            <Component report={report} />
+          </ErrorBoundary>
+        );
       })}
     </article>
   );

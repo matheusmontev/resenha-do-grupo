@@ -30,13 +30,19 @@ function extensionOf(name: string): string {
   return dot === -1 ? '' : name.slice(dot).toLowerCase();
 }
 
-/** Confere extensão (`.txt`/`.zip`, sem diferenciar maiúsculas) e tamanho (1 byte a `MAX_FILE_BYTES`). */
+/** Confere extensão (`.txt`/`.zip`, sem diferenciar maiúsculas) e tamanho (número finito, de 1 byte a `MAX_FILE_BYTES`). */
 export function checkFile(file: { name: string; size: number }): FileCheck {
   const ext = extensionOf(file.name);
   if (!(ACCEPTED_EXTENSIONS as readonly string[]).includes(ext)) {
     return {
       ok: false,
       message: `"${file.name}" não é uma exportação do WhatsApp. Escolha o arquivo .txt ou .zip que o WhatsApp gera em "Exportar conversa".`,
+    };
+  }
+  if (!Number.isFinite(file.size) || file.size < 0) {
+    return {
+      ok: false,
+      message: `Não deu para ler o tamanho de "${file.name}". Exporte a conversa de novo e escolha o arquivo gerado.`,
     };
   }
   if (file.size === 0) {

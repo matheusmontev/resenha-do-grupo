@@ -1,6 +1,6 @@
 import type { Report } from '../../../core/types.ts';
 import { formatNumber, formatPercent, plural, share } from '../../format.ts';
-import { MEDIA_KINDS, mediaByKind, personColor } from '../helpers.ts';
+import { barPercent, finiteMax, MEDIA_KINDS, mediaByKind, personColor } from '../helpers.ts';
 import { RankList } from '../RankList.tsx';
 import { Section } from '../Section.tsx';
 
@@ -22,7 +22,7 @@ export function ContentSection({ report }: { report: Report }) {
   const emojis = stats.topEmojis.slice(0, 12);
   const media = mediaByKind(stats.people);
   const mediaRows = MEDIA_KINDS.filter(({ kind }) => media[kind] > 0);
-  const maxMedia = Math.max(0, ...mediaRows.map(({ kind }) => media[kind]));
+  const maxMedia = finiteMax(mediaRows.map(({ kind }) => media[kind]));
   const laughers = stats.people
     .map((p, i) => ({ p, i }))
     .filter(({ p }) => p.laughs > 0)
@@ -76,7 +76,7 @@ export function ContentSection({ report }: { report: Report }) {
                   </span>
                   <span className="media-label">{plural(media[kind], singular, pluralName)}</span>
                   <span className="rank-track" aria-hidden="true">
-                    <span className="rank-fill" style={{ width: `${(media[kind] / maxMedia) * 100}%` }} />
+                    <span className="rank-fill" style={{ width: `${barPercent(media[kind], maxMedia)}%` }} />
                   </span>
                 </li>
               ))}

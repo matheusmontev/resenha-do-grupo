@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { barPercent, finiteMax } from './helpers.ts';
 
 export interface RankItem {
   /** Chave única. */
@@ -28,7 +29,7 @@ export function RankList({ items, label, limit = 10 }: RankListProps) {
   // Só esconde se sobrarem pelo menos 3 itens: esconder 1 ou 2 atrás de um botão não compensa.
   const collapsible = items.length > limit + 2;
   const shown = collapsible && !expanded ? items.slice(0, limit) : items;
-  const max = Math.max(0, ...items.map((i) => i.value));
+  const max = finiteMax(items.map((i) => i.value));
 
   if (items.length === 0) return null;
 
@@ -46,7 +47,7 @@ export function RankList({ items, label, limit = 10 }: RankListProps) {
               <span
                 className="rank-fill"
                 style={{
-                  width: `${max > 0 ? Math.max(2, (item.value / max) * 100) : 0}%`,
+                  width: `${barPercent(item.value, max)}%`,
                   background: item.color ?? 'var(--color-primary)',
                 }}
               />

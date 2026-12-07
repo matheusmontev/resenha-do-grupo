@@ -1,6 +1,8 @@
-import { Fragment, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { reportDupla, reportGrupo } from './mocks/index.ts';
 import { AppShell } from './ui/layout/AppShell.tsx';
+import { ErrorBoundary } from './ui/layout/ErrorBoundary.tsx';
+import { PageError } from './ui/layout/PageError.tsx';
 import { ExamplePage } from './ui/pages/ExamplePage.tsx';
 import { HomePage } from './ui/pages/HomePage.tsx';
 import { NotFoundPage } from './ui/pages/NotFoundPage.tsx';
@@ -31,10 +33,13 @@ const ROUTES: Record<string, () => ReactNode> = {
 export default function App() {
   const { pathname } = useLocation();
   const render = matchRoute(ROUTES, pathname) ?? (() => <NotFoundPage />);
-  // `key` = caminho: trocar de página (até entre /exemplo e /exemplo/dupla) recomeça o estado da página.
+  // `key` = caminho: trocar de página (até entre /exemplo e /exemplo/dupla) recomeça o estado da página
+  // e tira a página da tela de erro. O cabeçalho fica fora do boundary: sempre dá para navegar.
   return (
     <AppShell>
-      <Fragment key={pathname}>{render()}</Fragment>
+      <ErrorBoundary key={pathname} fallback={<PageError />}>
+        {render()}
+      </ErrorBoundary>
     </AppShell>
   );
 }

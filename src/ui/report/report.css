@@ -542,7 +542,7 @@
 }
 
 .media-row .rank-fill {
-  background: var(--color-secondary);
+  background: var(--color-secondary-strong);
 }
 
 /* Número grande */
@@ -796,7 +796,8 @@
 /* Perfis */
 .profiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  /* auto-fit: com poucos perfis (dupla), os cartões esticam em vez de deixar colunas vazias. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
   gap: var(--space-4);
   margin: 0;
   padding: 0;
@@ -874,6 +875,11 @@
   background: var(--color-surface-alt);
 }
 
+.profile-highlight:last-child:nth-child(odd) {
+  /* Número ímpar de destaques: o último ocupa a linha inteira, sem buraco na grade. */
+  grid-column: 1 / -1;
+}
+
 .profile-highlight dt {
   font-size: var(--text-xs);
   color: var(--color-text-muted);
@@ -896,4 +902,14 @@
 
 .profile-trophies .chip {
   font-size: var(--text-xs);
+}
+
+.rsec-error {
+  border-style: dashed;
+  box-shadow: none;
+  color: var(--color-text-muted);
+}
+
+.rsec-error p {
+  margin: 0;
 }

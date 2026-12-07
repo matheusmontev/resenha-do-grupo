@@ -8,6 +8,7 @@
   --color-primary: #7c3aed; /* roxo */
   --color-primary-strong: #5b21b6;
   --color-secondary: #f97316; /* laranja */
+  --color-secondary-strong: #c2410c; /* laranja para texto/gráfico sobre fundo claro (5,2:1) */
   --color-accent: #fde047; /* amarelo */
   --color-pink: #ec4899;
   --color-green: #22c55e;
@@ -110,6 +111,7 @@
     --shadow-card: 0 8px 24px rgb(0 0 0 / 0.4);
     --color-edge: #a78bfa;
     --color-shadow-hard: #000000;
+    --color-secondary-strong: #fb923c;
     --heat-color: #fde047;
     --heat-empty: #31225c;
     --color-danger: #fca5a5;
