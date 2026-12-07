@@ -11,7 +11,7 @@ const B = '(?:^|[^\\p{L}])';
 /** Fim de palavra: fim do texto ou um caractere que não é letra. */
 const E = '(?![\\p{L}])';
 
-/** "bom dia", "bom diaaa", "bomdia", "bm dia", "bom diiia", "bons dias". */
+/** "bom dia", "bom diaaa", "bomdia", "bm dia", "bom diiia", "bons dias", "bon dia". */
 const GOOD_MORNING_RE = new RegExp(`${B}bo*m+s?\\s*di+a+s?${E}`, 'u');
 
 /** "boa noite", "boaa noitee", "boanoite", "boa noitinha", "boas noites". */

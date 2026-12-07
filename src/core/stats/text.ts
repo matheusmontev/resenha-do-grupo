@@ -20,7 +20,7 @@ import { STOPWORDS } from './stopwords.ts';
 
 /** Item 1, 2 ou 3 da definição de palavra. Os grupos dizem o tipo: 1 = link, 2 = menção, 3 = palavra. */
 const TOKEN_RE =
-  /((?:https?:\/\/|www\.)\S+)|(@\u{2068}[^\u{2069}\n]*\u{2069}?|@[\p{L}\p{N}_.+-]+)|([\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['\u{2019}-][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*(?![\u{fe0f}\u{20e3}]))/giu;
+  /((?:https?:\/\/|www\.)\S+)|(@\u{2068}[^\u{2069}\n]*\u{2069}?|@[\p{L}\p{N}_.+-]+)|([\p{L}\p{N}](?:[\p{L}\p{N}]|(?![\u{fe00}-\u{fe0f}\u{20e3}])\p{M})*(?:['\u{2019}-][\p{L}\p{N}](?:[\p{L}\p{N}]|(?![\u{fe00}-\u{fe0f}\u{20e3}])\p{M})*)*(?![\u{fe0f}\u{20e3}]))/giu;
 
 const URL_RE = /(?:https?:\/\/|www\.)\S+/giu;
 const ONLY_DIGITS_RE = /^\p{N}+$/u;
