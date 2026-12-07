@@ -14,17 +14,17 @@ const E = '(?![\\p{L}])';
 /** "bom dia", "bom diaaa", "bomdia", "bm dia", "bom diiia", "bons dias". */
 const GOOD_MORNING_RE = new RegExp(`${B}bo*m+s?\\s*di+a+s?${E}`, 'u');
 
-/** "boa noite", "boaa noitee", "boanoite", "boa noitinha", "bn noite" não. */
+/** "boa noite", "boaa noitee", "boanoite", "boa noitinha", "boas noites". */
 const GOOD_NIGHT_RE = new RegExp(`${B}bo*a+s?\\s*noi+t(?:e+|inha)s?${E}`, 'u');
 
 /**
  * Palavras carinhosas (lista própria): "te amo", "te adoro", "amo voce/vc", "saudade(s)", "amor",
- * "amorzinho/a", "amore", "mozao/mozinho", "meu bem", "benzinho", "lindo/a(s)", "lindeza", "fofo/a",
+ * "amorzinho/a", "amore", "mozao/mozinho", "meu bem", "benzinho", "lindo/a(s)", "lindao/lindona", "lindeza", "fofo/a",
  * "fofinho/a", "paixao", "coracao", "gostoso/a", "chuchu/xuxu", "princesa", "principe", "minha vida",
  * "meu anjo", "beijo(s)/beijinho(s)", "bjs".
  */
 const LOVE_WORDS_RE = new RegExp(
-  `${B}(?:te amo+|te adoro|amo (?:voce|vc|tu)|saudade+s?|amo+r(?:zinh[oa]|e|eco)?|mozao|mozinho|meu bem|benzinho|lind(?:[oa]s?|eza)|fof(?:[oa]s?|inh[oa]s?)|paixao|coracao|gostos[oa]|chuchu|xuxu|princesa|principe|minha vida|meu anjo|beij(?:o|os|inho|inhos)|bjs?)${E}`,
+  `${B}(?:te amo+|te adoro|amo (?:voce|vc|tu)|saudade+s?|amo+r(?:zinh[oa]|e|eco)?|mozao|mozinho|meu bem|benzinho|lind(?:[oa]s?|eza|ao|ona)|fof(?:[oa]s?|inh[oa]s?)|paixao|coracao|gostos[oa]|chuchu|xuxu|princesa|principe|minha vida|meu anjo|beij(?:o|os|inho|inhos)|bjs?)${E}`,
   'u',
 );
 

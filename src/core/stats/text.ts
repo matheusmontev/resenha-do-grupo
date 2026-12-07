@@ -9,7 +9,7 @@ import { STOPWORDS } from './stopwords.ts';
  *   2. menção (`@⁨Nome Composto⁩`, com os isoladores U+2068/U+2069 da exportação, ou `@nome`/`@5511…`);
  *   3. sequência de letras/dígitos Unicode (com acentos e marcas combinantes), que pode ter apóstrofo
  *      ou hífen no meio (`d'água`, `guarda-chuva`).
- *   Emojis e pontuação não são palavras. Números ("10") são palavras.
+ *   Emojis (inclusive o dígito de uma tecla como `1️⃣`) e pontuação não são palavras. Números ("10") são palavras.
  * - **Chave do ranking** (`topWords`): só itens do tipo 3, em minúsculas (NFC), com pelo menos 3 letras,
  *   que não sejam número puro, risada ou stopword. Links e menções nunca entram no ranking.
  * - **Risada:** ver `isLaughToken`. A mensagem conta uma vez, não importa quantas risadas tenha.
@@ -20,12 +20,12 @@ import { STOPWORDS } from './stopwords.ts';
 
 /** Item 1, 2 ou 3 da definição de palavra. Os grupos dizem o tipo: 1 = link, 2 = menção, 3 = palavra. */
 const TOKEN_RE =
-  /((?:https?:\/\/|www\.)\S+)|(@⁨[^⁩\n]*⁩?|@[\p{L}\p{N}_.+-]+)|([\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’-][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*)/giu;
+  /((?:https?:\/\/|www\.)\S+)|(@\u{2068}[^\u{2069}\n]*\u{2069}?|@[\p{L}\p{N}_.+-]+)|([\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['\u{2019}-][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*(?![\u{fe0f}\u{20e3}]))/giu;
 
 const URL_RE = /(?:https?:\/\/|www\.)\S+/giu;
 const ONLY_DIGITS_RE = /^\p{N}+$/u;
 const LETTER_RE = /\p{L}/gu;
-const NON_ASCII_RE = /[^\x00-\x7f]/;
+const NON_ASCII_RE = /[^\u{20}-\u{7e}\t\n\r]/u;
 
 /**
  * Risadas, testadas em cada palavra em minúsculas (palavra inteira):
