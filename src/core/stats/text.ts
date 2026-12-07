@@ -5,41 +5,74 @@ import { STOPWORDS } from './stopwords.ts';
  *
  * Definições (documentadas também no PR da Tarefa 3):
  * - **Palavra** (`words`): cada ocorrência de um dos itens abaixo, nesta ordem de prioridade:
- *   1. link (`http://…`, `https://…` ou `www.…`, até o próximo espaço);
- *   2. menção (`@⁨Nome Composto⁩`, com os isoladores U+2068/U+2069 da exportação, ou `@nome`/`@5511…`);
- *   3. sequência de letras/dígitos Unicode (com acentos e marcas combinantes), que pode ter apóstrofo
+ *   1. link (`http://…`, `https://…` ou `www.…`, até o próximo espaço; pontuação no fim — `.`, `,`, `)`,
+ *      `?`, `!`… — fica fora do link: em "viu (https://exemplo.com)?" o `?` é da frase);
+ *   2. e-mail (`nome@dominio.com`), um token só;
+ *   3. menção (`@⁨Nome Composto⁩`, com os isoladores U+2068/U+2069 da exportação, ou `@nome`/`@5511…`);
+ *   4. sequência de letras/dígitos Unicode (com acentos e marcas combinantes), que pode ter apóstrofo
  *      ou hífen no meio (`d'água`, `guarda-chuva`).
- *   Emojis (inclusive o dígito de uma tecla como `1️⃣`) e pontuação não são palavras. Números ("10") são palavras.
- * - **Chave do ranking** (`topWords`): só itens do tipo 3, em minúsculas (NFC), com pelo menos 3 letras,
- *   que não sejam número puro, risada ou stopword. Links e menções nunca entram no ranking.
+ *   Emojis (inclusive o dígito de uma tecla como `1️⃣`, que é emoji, não palavra), seletores de variação e
+ *   pontuação não são palavras. Números ("10") são palavras; `R$ 50,00` são 3 (`R`, `50`, `00`).
+ * - **Chave do ranking** (`topWords`): só itens do tipo 4, em minúsculas (NFC) **sem tirar acento**
+ *   ("café" ≠ "cafe"), com pelo menos 3 letras, que não sejam número puro, risada ou stopword (inclui
+ *   `http`, `https` e `www` soltos). Links, e-mails e menções nunca entram no ranking.
  * - **Risada:** ver `isLaughToken`. A mensagem conta uma vez, não importa quantas risadas tenha.
  * - **Pergunta:** a mensagem tem `?` fora de links (o `?` de query string não conta).
  * - **Caracteres** (`chars`): code points Unicode do texto (um emoji com tom de pele ou ZWJ conta mais de um).
  *   Code points são baratos, determinísticos e não dependem da versão do ICU do navegador.
  */
 
-/** Item 1, 2 ou 3 da definição de palavra. Os grupos dizem o tipo: 1 = link, 2 = menção, 3 = palavra. */
-const TOKEN_RE =
-  /((?:https?:\/\/|www\.)\S+)|(@\u{2068}[^\u{2069}\n]*\u{2069}?|@[\p{L}\p{N}_.+-]+)|([\p{L}\p{N}](?:[\p{L}\p{N}]|(?![\u{fe00}-\u{fe0f}\u{20e3}])\p{M})*(?:['\u{2019}-][\p{L}\p{N}](?:[\p{L}\p{N}]|(?![\u{fe00}-\u{fe0f}\u{20e3}])\p{M})*)*(?![\u{fe0f}\u{20e3}]))/giu;
+/** Pontuação que não termina um link (fica para a frase). */
+const URL_TAIL = `[^\\s.,;:!?)\\]}>"'\\u{201d}\\u{2019}\\u{2026}]`;
+const URL = `(?:https?:\\/\\/|www\\.)(?:\\S*${URL_TAIL})?`;
+const EMAIL = '[\\p{L}\\p{N}._%+-]+@[\\p{L}\\p{N}-]+(?:\\.[\\p{L}\\p{N}-]+)+';
+const MENTION = '@\\u{2068}[^\\u{2069}\\n]*\\u{2069}?|@[\\p{L}\\p{N}_.+-]+';
+/** Tecla (dígito + `U+20E3`): é emoji, não palavra. */
+const KEYCAP = '[#*0-9]\\u{fe0f}?\\u{20e3}';
+/** Dígito que não é o início de uma tecla. */
+const DIGIT = '\\p{N}(?!\\u{fe0f}?\\u{20e3})';
+/** Marca combinante que não é seletor de variação nem "keycap" (esses pertencem a emojis). */
+const MARK = '(?![\\u{fe00}-\\u{fe0f}\\u{20e3}])\\p{M}';
+const SEGMENT = `(?:\\p{L}|${DIGIT})(?:\\p{L}|${DIGIT}|${MARK})*`;
+const WORD = `${SEGMENT}(?:['\\u{2019}-]${SEGMENT})*`;
 
-const URL_RE = /(?:https?:\/\/|www\.)\S+/giu;
+/** Grupos: 1 = link, 2 = e-mail, 3 = menção, 4 = tecla (não conta), 5 = palavra. */
+const TOKEN_RE = new RegExp(`(${URL})|(${EMAIL})|(${MENTION})|(${KEYCAP})|(${WORD})`, 'giu');
+const URL_RE = new RegExp(URL, 'giu');
+const URL_PREFILTER_RE = /https?:\/\/|www\./i;
+
 const ONLY_DIGITS_RE = /^\p{N}+$/u;
 const LETTER_RE = /\p{L}/gu;
 const NON_ASCII_RE = /[^\u{20}-\u{7e}\t\n\r]/u;
+const MARKS_RE = /\p{M}/gu;
+const SEGMENT_SPLIT_RE = /['\u{2019}-]/u;
+/** Vírgula (e espaços) logo antes: ", RS" é sigla de estado, não risada. */
+const AFTER_COMMA_RE = /,\s*$/;
 
 /**
- * Risadas, testadas em cada palavra em minúsculas (palavra inteira):
- * - `kkk`, `kkkkj`, `ksks`, `sksksk`… — só `k`, `s` e `j`, com ≥ 3 letras e ≥ 2 `k`;
+ * Risadas, testadas em cada palavra em minúsculas e sem acento (palavra inteira; com hífen ou apóstrofo,
+ * todas as partes precisam ser risada, como em "haha-haha"):
+ * - `kkk`, `kkkkj`, `ksks`, `sksksk`… — só `k`, `s` e `j`, com ≥ 3 letras e ≥ 2 `k` (`kk` não conta);
  * - `rs`, `rsrs`, `rsrsrs`…;
- * - `haha`, `hahaha`, `hehe`, `hihi`, `huahua`, `ahahah`… — `h+vogal+` repetido ≥ 2 vezes;
+ * - `haha`, `hahaha`, `hahahá`, `hehe`, `hihi`, `huahua`, `ahahah`… — `h+vogal+` repetido ≥ 2 vezes;
  * - `aushaush`, `huashuash`… — só `a`, `h`, `s`, `u`, com ≥ 5 letras e ≥ 2 `h`.
+ *
+ * Exceção: "RS" em maiúsculas logo depois de vírgula ("Porto Alegre, RS") é a sigla do estado.
  */
 const LAUGH_RE =
   /^(?:(?=[kjs]{3,}$)[js]*k[js]*k[kjs]*|(?:rs)+|[aeiu]?(?:h+[aeiu]+){2,}h*|(?=[^h]*h[^h]*h)[ahsu]{5,})$/;
 
+/** Minúsculas sem acento (só normaliza quando há caractere fora do ASCII, por desempenho). */
+function stripAccents(lower: string): string {
+  return NON_ASCII_RE.test(lower) ? lower.normalize('NFD').replace(MARKS_RE, '') : lower;
+}
+
 /** `true` se a palavra (já em minúsculas) é uma risada. */
 export function isLaughToken(lower: string): boolean {
-  return LAUGH_RE.test(lower);
+  const plain = stripAccents(lower);
+  if (LAUGH_RE.test(plain)) return true;
+  if (!SEGMENT_SPLIT_RE.test(plain)) return false;
+  return plain.split(SEGMENT_SPLIT_RE).every((part) => LAUGH_RE.test(part));
 }
 
 /** Resultado da análise do texto de uma mensagem. */
@@ -71,12 +104,15 @@ export function analyzeText(text: string): TextAnalysis {
   // Laço com `exec` em vez de `matchAll` (que clona a expressão a cada chamada): é o trecho mais quente.
   TOKEN_RE.lastIndex = 0;
   for (let match = TOKEN_RE.exec(text); match; match = TOKEN_RE.exec(text)) {
+    const token = match[5];
+    if (match[4] !== undefined) continue; // tecla: é emoji
     words++;
-    const token = match[3];
-    if (token === undefined) continue; // link ou menção
+    if (token === undefined) continue; // link, e-mail ou menção
     const key = toKey(token);
     if (isLaughToken(key)) {
-      laugh = true;
+      if (token !== 'RS' || !AFTER_COMMA_RE.test(text.slice(Math.max(0, match.index - 4), match.index))) {
+        laugh = true;
+      }
       continue;
     }
     // Filtros do mais barato ao mais caro (menos de 3 code units ⇒ menos de 3 letras).
@@ -90,6 +126,11 @@ export function analyzeText(text: string): TextAnalysis {
 export function isQuestion(text: string): boolean {
   if (!text.includes('?')) return false;
   return text.replace(URL_RE, ' ').includes('?');
+}
+
+/** Texto sem os links (para os detectores da dupla não acharem palavras dentro de URLs). */
+export function withoutLinks(text: string): string {
+  return URL_PREFILTER_RE.test(text) ? text.replace(URL_RE, ' ') : text;
 }
 
 /** Número de code points Unicode do texto. */

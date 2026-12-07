@@ -3,7 +3,6 @@ import type {
   Count,
   MediaCounts,
   Message,
-  MessageKind,
   PairStats,
   ParsedChat,
   PersonStats,
@@ -11,27 +10,19 @@ import type {
 } from '../types.ts';
 import { CONVERSATION_GAP_MS, DAY_MS, HOUR_MS, TOP_LIMITS } from './constants.ts';
 import { extractEmojis } from './emoji.ts';
-import { fold, pairFlags } from './pair.ts';
-import { compareNames, increment, medianMinutes, round, topCounts } from './rank.ts';
+import { pairFlags } from './pair.ts';
+import {
+  collate,
+  compareCodeUnits,
+  compareNames,
+  increment,
+  medianMinutes,
+  round,
+  topCounts,
+} from './rank.ts';
 import { analyzeText, countChars, isQuestion } from './text.ts';
 import { buildByMonth, busiestDay, dayIndex, isoDate, longestStreak, monthNumber } from './time.ts';
-
-/** Campo de `MediaCounts` de cada tipo de mensagem de mídia (`null` = não é mídia). */
-const MEDIA_FIELD: Record<MessageKind, keyof MediaCounts | null> = {
-  text: null,
-  deleted: null,
-  image: 'image',
-  video: 'video',
-  audio: 'audio',
-  sticker: 'sticker',
-  gif: 'gif',
-  document: 'document',
-  contact: 'other',
-  location: 'other',
-  poll: 'other',
-  view_once: 'other',
-  media_other: 'other',
-};
+import { MEDIA_FIELD, validateChat } from './validate.ts';
 
 /** Acumuladores de uma pessoa durante a passada pelas mensagens. */
 interface PersonAcc {
@@ -96,29 +87,34 @@ function newPerson(name: string, ts: number): PersonAcc {
 /**
  * Mensagens em ordem cronológica. O contrato já pede essa ordem, mas exportações reais às vezes têm
  * horários fora de ordem (mensagem enviada offline). Nesse caso ordenamos uma cópia por `ts` com `sort`
- * estável: timestamps iguais mantêm a ordem do arquivo (D3). Timestamp inválido é erro.
+ * estável: timestamps iguais mantêm a ordem do arquivo (D3). A entrada nunca é alterada.
  */
 function chronological(messages: readonly Message[]): readonly Message[] {
-  let sorted = true;
-  for (let i = 0; i < messages.length; i++) {
-    const ts = messages[i]!.ts;
-    if (!Number.isFinite(ts)) {
-      throw new Error(
-        `Mensagem ${i + 1} com horário inválido (${String(ts)}); a conversa não pode ser lida.`,
-      );
-    }
-    if (i > 0 && ts < messages[i - 1]!.ts) sorted = false;
+  for (let i = 1; i < messages.length; i++) {
+    if (messages[i]!.ts < messages[i - 1]!.ts) return [...messages].sort((a, b) => a.ts - b.ts);
   }
-  return sorted ? messages : [...messages].sort((a, b) => a.ts - b.ts);
+  return messages;
 }
 
-/** Contagem dos eventos de sistema relevantes. */
+/** Contagem dos eventos de sistema relevantes (outros tipos são ignorados). */
 function countEvents(events: readonly SystemEvent[]): ChatStats['events'] {
   const result = { joined: 0, left: 0, added: 0, removed: 0, renamed: 0 };
   for (const event of events) {
-    if (event.kind in result) result[event.kind as keyof typeof result]++;
+    if (Object.hasOwn(result, event.kind)) result[event.kind as keyof typeof result]++;
   }
   return result;
+}
+
+/** Respostas por par: `from` → (`to` → quantidade). Mapa aninhado: nenhum separador entre nomes. */
+type ReplyMatrix = Map<string, Map<string, number>>;
+
+function addReply(matrix: ReplyMatrix, from: string, to: string): void {
+  let row = matrix.get(from);
+  if (!row) {
+    row = new Map();
+    matrix.set(from, row);
+  }
+  increment(row, to);
 }
 
 /** Hora do dia (0–23) de um timestamp de parede. */
@@ -130,13 +126,15 @@ const weekdayOf = (day: number): number => (((day + 4) % 7) + 7) % 7;
  * Calcula as estatísticas da conversa. Pura e determinística: a mesma entrada dá sempre a mesma saída,
  * em qualquer fuso horário.
  *
- * Lança `Error` (mensagem em pt-BR) se menos de 2 pessoas mandaram mensagem (D2), se uma conversa a dois
- * (`isGroup === false`) não tiver exatamente 2 autores, ou se algum timestamp for inválido.
+ * Lança `Error` (mensagem em pt-BR, dizendo o que fazer) para entradas fora do contrato — ver
+ * `validateChat` — e se menos de 2 pessoas mandaram mensagem (D2). O parser já garante tudo isso; aqui é
+ * defesa, para nunca devolver um `ChatStats` incoerente em silêncio.
  *
  * Definições de palavra, emoji, risada, pergunta e caracteres: `text.ts` e `emoji.ts`.
  * `edited` conta só mensagens de texto (o contrato exige `edited ≤ mensagens de texto`).
  */
 export function computeStats(chat: ParsedChat): ChatStats {
+  validateChat(chat);
   const messages = chronological(chat.messages);
   const isPair = !chat.isGroup;
 
@@ -146,7 +144,7 @@ export function computeStats(chat: ParsedChat): ChatStats {
   const heatmap = Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
   const chatWords = new Map<string, number>();
   const chatEmojis = new Map<string, number>();
-  const pairs = new Map<string, number>();
+  const pairs: ReplyMatrix = new Map();
 
   let prev: Message | undefined;
   let silence = { start: 0, end: 0, gap: -1 };
@@ -188,7 +186,7 @@ export function computeStats(chat: ParsedChat): ChatStats {
       if (gap >= CONVERSATION_GAP_MS) person.starts++;
       else if (prev.author !== author) {
         person.replyGaps.push(gap);
-        increment(pairs, `${author}\u0000${prev.author}`);
+        addReply(pairs, author, prev.author);
       }
     }
     run = prev?.author === author ? run + 1 : 1;
@@ -211,11 +209,15 @@ export function computeStats(chat: ParsedChat): ChatStats {
 
   if (people.size < 2) {
     throw new Error(
-      `A conversa precisa de pelo menos 2 pessoas que mandaram mensagem (encontrada${people.size === 1 ? '' : 's'} ${people.size}).`,
+      `A conversa precisa de pelo menos 2 pessoas que mandaram mensagem (encontrada${people.size === 1 ? '' : 's'} ` +
+        `${people.size}). Exporte uma conversa em que as duas pessoas (ou mais) tenham escrito.`,
     );
   }
   if (isPair && people.size !== 2) {
-    throw new Error(`Conversa a dois com ${people.size} pessoas mandando mensagem: deveria ser um grupo.`);
+    throw new Error(
+      `Conversa a dois com ${people.size} pessoas mandando mensagem: deveria ser um grupo. ` +
+        'Tente exportar a conversa de novo.',
+    );
   }
 
   return assemble(chat, messages, {
@@ -256,7 +258,7 @@ function analyzeTextMessage(
     increment(chatEmojis, emoji);
   }
   if (isPair) {
-    const flags = pairFlags(fold(text));
+    const flags = pairFlags(text);
     if (flags.goodMorning) person.goodMorning++;
     if (flags.goodNight) person.goodNight++;
     if (flags.love) person.love++;
@@ -271,7 +273,7 @@ interface Accumulated {
   heatmap: number[][];
   chatWords: Map<string, number>;
   chatEmojis: Map<string, number>;
-  pairs: Map<string, number>;
+  pairs: ReplyMatrix;
   silence: { start: number; end: number; gap: number };
 }
 
@@ -307,14 +309,24 @@ function toPersonStats(p: PersonAcc): PersonStats {
   };
 }
 
-/** Top 20 de quem responde quem: `count` desc; empate → `from`, depois `to` (pt-BR). */
-function buildReplyPairs(pairs: ReadonlyMap<string, number>): ChatStats['replyPairs'] {
+/**
+ * Top 20 de quem responde quem: `count` desc; empate → `from`, depois `to` (`localeCompare` pt-BR, como
+ * no contrato e no validador). Só se `from` e `to` forem equivalentes no pt-BR (ex.: NFC × NFD) é que o
+ * desempate final por code unit decide.
+ */
+function buildReplyPairs(pairs: ReplyMatrix): ChatStats['replyPairs'] {
   const list: ChatStats['replyPairs'] = [];
-  for (const [key, count] of pairs) {
-    const [from = '', to = ''] = key.split('\u0000');
-    list.push({ from, to, count });
+  for (const [from, row] of pairs) {
+    for (const [to, count] of row) list.push({ from, to, count });
   }
-  list.sort((a, b) => b.count - a.count || compareNames(a.from, b.from) || compareNames(a.to, b.to));
+  list.sort(
+    (a, b) =>
+      b.count - a.count ||
+      collate(a.from, b.from) ||
+      collate(a.to, b.to) ||
+      compareCodeUnits(a.from, b.from) ||
+      compareCodeUnits(a.to, b.to),
+  );
   return list.slice(0, TOP_LIMITS.replyPairs);
 }
 

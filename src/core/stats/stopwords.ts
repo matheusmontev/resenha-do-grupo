@@ -37,6 +37,7 @@ achar acho
 querer quero quer
 q pq pq tb tbm tmb ta tá né ne nao n eh vcs mt mto mta msm cmg ctg dps hj vdd blz vlw obg pfv pf tipo ok
 oi olá ola
+http https www
 `;
 
 /** Conjunto de stopwords (minúsculas). */

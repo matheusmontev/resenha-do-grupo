@@ -4,7 +4,7 @@ import { compareNames, medianMinutes, topCounts } from './rank.ts';
 import { at } from './test-helpers.ts';
 import { buildByMonth, busiestDay, dayIndex, isoDate, longestStreak, monthNumber } from './time.ts';
 
-const flags = (text: string) => pairFlags(fold(text));
+const flags = (text: string) => pairFlags(text);
 
 describe('pairFlags', () => {
   it.each(['Bom dia!', 'bom diaaa', 'BOMDIA', 'bm dia', 'bom diiia flor', 'bons dias'])(
