@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { checkChatStats, checkReport, mediaTotal } from '../core/invariants.ts';
 import type { Report } from '../core/types.ts';
-import { distribute } from './build.ts';
+import {
+  buildProfiles,
+  buildReport,
+  buildTrophies,
+  distribute,
+  type ChatSpec,
+  type TrophySpec,
+} from './build.ts';
 import { reportDupla, reportGrupo } from './index.ts';
 
 const clone = (report: Report): Report => structuredClone(report);
@@ -73,7 +80,7 @@ describe('checkChatStats / checkReport detectam inconsistências', () => {
   it('heatmap com tamanho errado', () => {
     const r = clone(reportGrupo);
     r.stats.heatmap.pop();
-    expect(checkChatStats(r.stats)).toContain('heatmap deve ser 7×24');
+    expect(checkChatStats(r.stats).join('\n')).toMatch(/heatmap deve ser 7×24/);
   });
 
   it('byHour que não soma messages', () => {
@@ -112,5 +119,55 @@ describe('distribute', () => {
     expect(distribute(10, [1, 1, 1])).toEqual([4, 3, 3]);
     expect(distribute(7, [0, 2, 5])).toEqual([0, 2, 5]);
     expect(distribute(5, [0, 0])).toEqual([0, 0]);
+  });
+});
+
+describe('build.ts lança erro claro em vez de gerar dado corrompido', () => {
+  const spec = (metric: TrophySpec['metric']): TrophySpec => ({
+    id: 'teste',
+    emoji: '🧪',
+    title: 'Teste',
+    phrase: 'Frase.',
+    metric,
+    label: (v) => String(v),
+  });
+
+  it('buildTrophies: ninguém pontua', () => {
+    expect(() => buildTrophies(reportGrupo.stats, [spec(() => null)])).toThrow(
+      'Troféu "teste": ninguém pontua (todas as métricas são null)',
+    );
+  });
+
+  it.each([Number.NaN, Infinity])('buildTrophies: métrica não finita (%s)', (value) => {
+    expect(() => buildTrophies(reportGrupo.stats, [spec(() => value)])).toThrow(
+      /métrica não finita para Ana Clara Ribeiro/,
+    );
+  });
+
+  it('buildPerson: mídias + apagadas > mensagens', () => {
+    const chat = {
+      people: [{ name: 'Fulana', messages: 1, media: { image: 1 }, deleted: 1 }],
+    } as unknown as ChatSpec;
+    expect(() => buildReport(chat, [])).toThrow('Ficha de Fulana: mídias (1) + apagadas (1) > mensagens (1)');
+  });
+
+  it('buildProfiles: ficha faltando', () => {
+    expect(() => buildProfiles(reportGrupo.stats, [], reportGrupo.trophies)).toThrow(
+      'Perfil de exemplo: falta a ficha de "Ana Clara Ribeiro"',
+    );
+  });
+});
+
+describe('mocks seguem D3 (respostas)', () => {
+  it('quem tem medianReplyMinutes null não aparece como quem responde', () => {
+    const nunca = reportGrupo.stats.people.filter((p) => p.medianReplyMinutes === null).map((p) => p.name);
+    expect(nunca).toEqual(['+55 21 90000-1234']);
+    expect(reportGrupo.stats.replyPairs.some((r) => nunca.includes(r.from))).toBe(false);
+  });
+
+  it('dupla: as duas direções diferem no máximo pela soma dos inícios', () => {
+    const [a, b] = reportDupla.stats.replyPairs;
+    const starts = reportDupla.stats.people.reduce((acc, p) => acc + p.conversationStarts, 0);
+    expect(Math.abs(a!.count - b!.count)).toBeLessThanOrEqual(1 + starts);
   });
 });

@@ -149,6 +149,13 @@ interface BuiltPerson {
 }
 
 function buildPerson(spec: PersonSpec, chat: ChatSpec, index: number, rng: () => number): BuiltPerson {
+  const textMessages = spec.messages - sumOf(Object.values(spec.media)) - spec.deleted;
+  if (textMessages < 0) {
+    throw new Error(
+      `Ficha de ${spec.name}: mídias (${sumOf(Object.values(spec.media))}) + apagadas (${spec.deleted}) ` +
+        `> mensagens (${spec.messages})`,
+    );
+  }
   const weights = WEEKDAY_WEIGHTS.map((w, d) => (d === 0 || d === 6 ? w * spec.weekendBias : w));
   const hours = HOUR_PROFILES[spec.hourProfile];
   const cellWeights: number[] = [];
@@ -158,13 +165,14 @@ function buildPerson(spec: PersonSpec, chat: ChatSpec, index: number, rng: () =>
   const byHour = Array.from({ length: 24 }, (_, h) => sumOf(heat.map((row) => row[h]!)));
   const byWeekday = heat.map(sumOf);
 
-  const textMessages = spec.messages - sumOf(Object.values(spec.media)) - spec.deleted;
   const words = Math.round(textMessages * spec.wordsPerText);
-  const topWords = spec.topWords.map((key, i) => ({ key, count: Math.round(words * WORD_FACTORS[i]!) }));
-  const topEmojis = spec.topEmojis.map((key, i) => ({
-    key,
-    count: Math.round(spec.emojis * TOP_FACTORS[i]!),
-  }));
+  // Tops só listam itens que apareceram (count ≥ 1).
+  const topWords = spec.topWords
+    .map((key, i) => ({ key, count: Math.round(words * WORD_FACTORS[i]!) }))
+    .filter((c) => c.count > 0);
+  const topEmojis = spec.topEmojis
+    .map((key, i) => ({ key, count: Math.round(spec.emojis * TOP_FACTORS[i]!) }))
+    .filter((c) => c.count > 0);
 
   return {
     heat,
@@ -200,9 +208,39 @@ function buildPerson(spec: PersonSpec, chat: ChatSpec, index: number, rng: () =>
   };
 }
 
+/** Ordem de `replyPairs`: `count` desc; empate → `from`, depois `to` (pt-BR). */
+function compareReplyPairs(a: ChatStats['replyPairs'][number], b: ChatStats['replyPairs'][number]): number {
+  return b.count - a.count || a.from.localeCompare(b.from, 'pt-BR') || a.to.localeCompare(b.to, 'pt-BR');
+}
+
+/**
+ * "Quem responde quem" de exemplo, coerente com D3 (`types.ts`): quem tem `medianReplyMinutes: null`
+ * nunca respondeu, e numa dupla as duas direções diferem no máximo pelo número de inícios de conversa.
+ */
 function buildReplyPairs(people: PersonStats[], chat: ChatSpec): ChatStats['replyPairs'] {
+  if (!chat.isGroup) {
+    const [a, b] = people;
+    if (!a || !b || people.length !== 2) throw new Error('Dupla de exemplo precisa de exatamente 2 pessoas');
+    // Numa dupla as respostas alternam dentro de cada trecho entre pausas ≥ 6 h; quem puxa menos conversa
+    // responde um pouco mais. ~55% das mensagens de quem escreve menos são respostas.
+    const base = Math.round(Math.min(a.messages, b.messages) * 0.55);
+    const extra = Math.round(Math.abs(a.conversationStarts - b.conversationStarts) / 2);
+    const replies = (from: PersonStats, to: PersonStats) =>
+      from.medianReplyMinutes === null
+        ? 0
+        : base + (from.conversationStarts < to.conversationStarts ? extra : 0);
+    return [
+      { from: a.name, to: b.name, count: replies(a, b) },
+      { from: b.name, to: a.name, count: replies(b, a) },
+    ]
+      .filter((r) => r.count > 0)
+      .sort(compareReplyPairs);
+  }
+
   const all: ChatStats['replyPairs'] = [];
   for (const from of people) {
+    // Quem tem `medianReplyMinutes: null` nunca respondeu ninguém (mesmo conjunto, D3).
+    if (from.medianReplyMinutes === null) continue;
     const others = people.filter((p) => p !== from);
     const weights = others.map((to) => {
       const extra = chat.affinities.find((a) => a.from === from.name && a.to === to.name)?.weight ?? 1;
@@ -214,7 +252,7 @@ function buildReplyPairs(people: PersonStats[], chat: ChatSpec): ChatStats['repl
   }
   return all
     .filter((r) => r.count > 0)
-    .sort((a, b) => b.count - a.count || a.from.localeCompare(b.from, 'pt-BR') || a.to.localeCompare(b.to))
+    .sort(compareReplyPairs)
     .slice(0, 20);
 }
 
@@ -307,9 +345,9 @@ export function buildStats(chat: ChatSpec): ChatStats {
     stats.pair = {
       ...chat.pair,
       starts: people.map((p) => ({ key: p.name, count: p.conversationStarts })),
-      medianReplyMinutes: people
-        .filter((p) => p.medianReplyMinutes !== null)
-        .map((p) => ({ key: p.name, count: p.medianReplyMinutes! })),
+      medianReplyMinutes: people.flatMap((p) =>
+        p.medianReplyMinutes === null ? [] : [{ key: p.name, count: p.medianReplyMinutes }],
+      ),
       longestCallOrSilenceHours: chat.longestSilence.hours,
     };
   }
@@ -333,20 +371,32 @@ export interface TrophySpec {
   label: (value: number) => string;
 }
 
-/** Calcula troféus de exemplo (empate → `coWinners`). */
+/**
+ * Calcula troféus de exemplo (empate → `coWinners`).
+ * Lança erro claro se ninguém concorre, se alguma métrica não for finita ou se não houver vencedor.
+ */
 export function buildTrophies(stats: ChatStats, specs: TrophySpec[]): Trophy[] {
   return specs.map((spec) => {
-    const scored = stats.people
-      .map((p) => ({ name: p.name, value: spec.metric(p) }))
-      .filter((s): s is { name: string; value: number } => s.value !== null);
-    const best =
-      spec.pick === 'min' ? Math.min(...scored.map((s) => s.value)) : Math.max(...scored.map((s) => s.value));
+    const scored: { name: string; value: number }[] = [];
+    for (const p of stats.people) {
+      const value = spec.metric(p);
+      if (value === null) continue;
+      if (!Number.isFinite(value)) {
+        throw new Error(`Troféu "${spec.id}": métrica não finita para ${p.name} (${String(value)})`);
+      }
+      scored.push({ name: p.name, value });
+    }
+    if (scored.length === 0)
+      throw new Error(`Troféu "${spec.id}": ninguém pontua (todas as métricas são null)`);
+    const values = scored.map((s) => s.value);
+    const best = spec.pick === 'min' ? Math.min(...values) : Math.max(...values);
     const [winner, ...coWinners] = scored.filter((s) => s.value === best).map((s) => s.name);
+    if (winner === undefined) throw new Error(`Troféu "${spec.id}": nenhum vencedor com o valor ${best}`);
     return {
       id: spec.id,
       emoji: spec.emoji,
       title: spec.title,
-      winner: winner!,
+      winner,
       coWinners,
       value: best,
       valueLabel: spec.label(best),
@@ -358,7 +408,8 @@ export function buildTrophies(stats: ChatStats, specs: TrophySpec[]): Trophy[] {
 /** Perfis de exemplo: arquétipo da ficha + destaques derivados dos números. */
 export function buildProfiles(stats: ChatStats, specs: PersonSpec[], trophies: Trophy[]): Profile[] {
   return stats.people.map((p) => {
-    const spec = specs.find((s) => s.name === p.name)!;
+    const spec = specs.find((s) => s.name === p.name);
+    if (!spec) throw new Error(`Perfil de exemplo: falta a ficha de "${p.name}"`);
     const peakHour = p.byHour.indexOf(Math.max(...p.byHour));
     return {
       name: p.name,

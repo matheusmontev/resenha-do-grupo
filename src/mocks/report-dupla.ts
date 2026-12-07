@@ -81,7 +81,8 @@ const chat: ChatSpec = {
   activeDays: 349,
   busiestDay: { date: '2026-06-12', count: 640 },
   longestStreak: { start: '2026-03-02', days: 171 },
-  longestSilence: { start: Date.UTC(2026, 8, 13, 2, 40, 0), hours: 19.25 },
+  // 2 dias do período sem mensagem (349 ativos em 351) ⇒ silêncio ≥ 24 h.
+  longestSilence: { start: Date.UTC(2026, 8, 13, 2, 40, 0), hours: 31.25 },
   events: { joined: 0, left: 0, added: 0, removed: 0, renamed: 0 },
   people,
   backgroundWords: [

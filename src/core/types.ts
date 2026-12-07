@@ -14,6 +14,15 @@
  * Nunca use `getHours()`/`getDay()`/`toLocaleString()` sem `timeZone: 'UTC'` sobre esses valores.
  *
  * Datas em texto (`AAAA-MM-DD`, `AAAA-MM`) também seguem esse calendário "de parede".
+ *
+ * Regras de contrato (decisões 19 a 22 do plano; `src/core/invariants.ts` confere as que dá para conferir):
+ * - **Mínimo de 2 pessoas (D2):** conversa em que menos de 2 pessoas mandaram mensagem é recusada pelo
+ *   parser/pipeline com erro claro em pt-BR; nunca chega ao motor de estatísticas.
+ * - **Resposta (D3):** uma mensagem é "resposta" quando o autor é diferente do autor da mensagem anterior
+ *   **e** a pausa entre as duas é < 6 h. Pausa ≥ 6 h (ou a 1ª mensagem da conversa) é "início de conversa",
+ *   nunca resposta. Timestamps iguais mantêm a ordem do arquivo.
+ * - **Silêncio de 0 h (D4):** mensagens no mesmo minuto geram intervalo de 0 h, que é válido.
+ * - **Link compartilhável (D1):** ver o JSDoc de `ChatStats`; palavras nunca vão para o link.
  */
 
 // ---------------------------------------------------------------------------
@@ -105,7 +114,7 @@ export interface SystemEvent {
   actor?: string;
   /** Quem sofreu a ação (ex.: quem foi adicionado/removido), quando identificável. */
   target?: string;
-  /** Linha original (sem data/hora), para depuração. Nunca vai para o link compartilhado. */
+  /** Linha original (sem data/hora), para depuração. **Nunca vai para o link compartilhado** (D1). */
   raw: string;
 }
 
@@ -125,9 +134,18 @@ export interface ParsedChat {
   /**
    * Autores com pelo menos 1 mensagem, ordenados por número de mensagens (desc);
    * empate desempata por nome (`localeCompare` pt-BR) para o resultado ser determinístico.
+   *
+   * Sempre tem **pelo menos 2 nomes** (D2): se menos de 2 pessoas mandaram mensagem, o parser/pipeline
+   * recusa a conversa com erro claro em vez de devolver um `ParsedChat`.
    */
   participants: string[];
-  /** `true` para grupo; `false` para conversa a dois. */
+  /**
+   * `true` para grupo; `false` para conversa a dois (D2).
+   *
+   * É `true` se houver **mais de 2 autores** OU **algum evento de sistema típico de grupo**
+   * (`created`, `added`, `removed`, `renamed`, `icon_changed`, `description_changed`, `admin_changed`).
+   * Com `false`, `participants` tem exatamente 2 nomes.
+   */
   isGroup: boolean;
   /** Avisos não fatais (ex.: linhas ignoradas), em pt-BR, para mostrar ao usuário. */
   warnings: string[];
@@ -191,14 +209,23 @@ export interface PersonStats {
   emojis: number;
   /** Top 5 emojis da pessoa. */
   topEmojis: Count[];
-  /** Top 5 palavras da pessoa, sem stopwords. */
+  /**
+   * Top 5 palavras da pessoa, sem stopwords.
+   * **Nunca vai para o link compartilhável** (D1): palavras vêm do texto das mensagens.
+   */
   topWords: Count[];
   /**
    * Vezes em que mandou a 1ª mensagem depois de uma pausa ≥ 6 h na conversa
    * (a primeira mensagem da conversa inteira também conta).
    */
   conversationStarts: number;
-  /** Mediana, em minutos, do tempo para responder outra pessoa; `null` se nunca respondeu. */
+  /**
+   * Mediana, em minutos, do tempo das respostas desta pessoa; `null` se nunca respondeu.
+   *
+   * Usa exatamente o mesmo conjunto de respostas de `ChatStats.replyPairs` (D3: autor diferente do da
+   * mensagem anterior e pausa < 6 h). Cada resposta vale a diferença, em minutos, entre a mensagem dela
+   * e a mensagem anterior. Logo fica em `[0, 360)`; 0 é válido (mesmo minuto).
+   */
   medianReplyMinutes: number | null;
   /** Mensagens por hora do dia (24 posições, 0 = meia-noite). */
   byHour: number[];
@@ -222,9 +249,18 @@ export interface PersonStats {
   earlyMessages: number;
 }
 
-/** Métricas exclusivas de conversa a dois. */
+/**
+ * Métricas exclusivas de conversa a dois.
+ *
+ * `starts`, `goodMorning`, `goodNight` e `loveWords` têm **exatamente 1 entrada por pessoa** (2 entradas,
+ * nomes de `ChatStats.people`, sem repetição; contagem 0 também entra).
+ *
+ * Respostas seguem D3 (ver topo do arquivo). Numa dupla, dentro de cada trecho entre pausas ≥ 6 h as
+ * respostas alternam de direção; por isso `|respostas(A→B) − respostas(B→A)| ≤ 1 + soma dos
+ * conversationStarts` (conferido em `checkChatStats`).
+ */
 export interface PairStats {
-  /** Quem puxa conversa (após pausa ≥ 6 h), por pessoa. */
+  /** Quem puxa conversa (após pausa ≥ 6 h), por pessoa (= `PersonStats.conversationStarts`). */
   starts: Count[];
   /** Mensagens de "bom dia" por pessoa. */
   goodMorning: Count[];
@@ -232,15 +268,28 @@ export interface PairStats {
   goodNight: Count[];
   /** Mensagens com palavras carinhosas ('te amo', 'saudade'…) por pessoa. */
   loveWords: Count[];
-  /** Tempo mediano de resposta por pessoa: `key` = nome, `count` = minutos. */
+  /**
+   * Tempo mediano de resposta por pessoa: `key` = nome, `count` = minutos (= `PersonStats.medianReplyMinutes`).
+   * Tem exatamente as pessoas cujo `medianReplyMinutes` não é `null` (quem nunca respondeu fica de fora).
+   */
   medianReplyMinutes: Count[];
   /** Maior intervalo sem mensagens, em horas (igual a `ChatStats.longestSilence.hours`). */
   longestCallOrSilenceHours: number;
 }
 
-/** Estatísticas da conversa inteira. Também é o que vai (compactado) no link compartilhável. */
+/**
+ * Estatísticas da conversa inteira.
+ *
+ * Só existe para conversas com **pelo menos 2 pessoas** que mandaram mensagem (D2): `people.length ≥ 2`,
+ * cada pessoa com `messages ≥ 1`; numa dupla (`isGroup === false`), exatamente 2.
+ *
+ * **Link compartilhável (D1):** o link NÃO leva o `ChatStats` inteiro. A Tarefa 8 fará uma projeção com
+ * **lista explícita de campos permitidos** e esquema versionado próprio. Ficam **fora** todas as palavras
+ * (`ChatStats.topWords`, `PersonStats.topWords` e destaques de perfil derivados de palavras) e
+ * `SystemEvent.raw`; entram números, nomes, emojis e título.
+ */
 export interface ChatStats {
-  /** Versão do esquema; incremente ao mudar o formato (o link depende disso). */
+  /** Versão do esquema de `ChatStats`; incremente ao mudar o formato (o esquema do link é separado, D1). */
   schemaVersion: 1;
   /** Título da conversa, se conhecido. */
   title?: string;
@@ -281,7 +330,10 @@ export interface ChatStats {
   byWeekday: number[];
   /** Mapa de calor [7][24]: dia da semana (0 = domingo) × hora. Soma = `totals.messages`. */
   heatmap: number[][];
-  /** Top 30 palavras da conversa, sem stopwords. */
+  /**
+   * Top 30 palavras da conversa, sem stopwords.
+   * **Nunca vai para o link compartilhável** (D1): palavras vêm do texto das mensagens.
+   */
   topWords: Count[];
   /** Top 20 emojis da conversa. */
   topEmojis: Count[];
@@ -301,7 +353,11 @@ export interface ChatStats {
     /** Duração em dias (inclusivo). */
     days: number;
   };
-  /** Maior intervalo entre duas mensagens consecutivas. */
+  /**
+   * Maior intervalo entre duas mensagens consecutivas. 0 h é válido (mensagens no mesmo minuto, D4).
+   * Com menos de 2 mensagens (não deve acontecer, por D2): `{ start: range.start, end: range.start, hours: 0 }`.
+   * Se houver algum dia do período sem mensagem (`totals.activeDays < range.days`), `hours ≥ 24`.
+   */
   longestSilence: {
     /** Timestamp da última mensagem antes do silêncio. */
     start: number;
@@ -310,7 +366,12 @@ export interface ChatStats {
     /** Duração em horas. */
     hours: number;
   };
-  /** Quem responde quem: `from` mandou mensagem logo depois de `to`. Top 20 pares, por `count` desc. */
+  /**
+   * Quem responde quem: `count` = número de respostas (D3) de `from` a uma mensagem de `to`, isto é,
+   * `from` mandou a mensagem seguinte à de `to` com pausa < 6 h. Mesmo conjunto de respostas usado em
+   * `PersonStats.medianReplyMinutes`. Top 20 pares com `count ≥ 1`, por `count` desc
+   * (empate → `from`, depois `to`, `localeCompare` pt-BR).
+   */
   replyPairs: { from: string; to: string; count: number }[];
   /** Contagem de eventos de sistema relevantes. */
   events: {
@@ -345,7 +406,7 @@ export interface Trophy {
   winner: string;
   /** Empatados com o vencedor (vazio se não houve empate). */
   coWinners: string[];
-  /** Valor numérico que decidiu o troféu. */
+  /** Valor numérico (finito) que decidiu o troféu. */
   value: number;
   /** Valor formatado em pt-BR (ex.: "32.481 mensagens"). */
   valueLabel: string;
@@ -371,7 +432,10 @@ export interface Profile {
   name: string;
   /** Arquétipo atribuído. */
   archetype: Archetype;
-  /** Destaques para o card do perfil (ex.: { label: 'Horário nobre', value: '23h' }). */
+  /**
+   * Destaques para o card do perfil (ex.: { label: 'Horário nobre', value: '23h' }).
+   * Destaques derivados de palavras (ex.: "palavra favorita") **nunca vão para o link** (D1).
+   */
   highlights: { label: string; value: string }[];
   /** IDs dos troféus que a pessoa ganhou (ou empatou). */
   trophyIds: string[];
