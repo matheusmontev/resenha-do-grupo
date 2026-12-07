@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { checkChatStats } from '../invariants.ts';
 import type { ChatStats, Message, MessageKind, PersonStats } from '../types.ts';
 import { computeStats, CONVERSATION_GAP_MS } from './index.ts';
@@ -552,20 +552,22 @@ describe('computeStats: casos de borda', () => {
       msg('Bia', '2026-03-09 00:30'),
       msg('Ana', '2026-11-01 01:30'),
     ]);
-    const original = process.env.TZ;
+    const probe = at('2026-03-08 23:30');
     try {
-      process.env.TZ = 'UTC';
+      vi.stubEnv('TZ', 'UTC');
       const utc = computeStats(input);
-      process.env.TZ = 'America/Sao_Paulo';
+      vi.stubEnv('TZ', 'America/Sao_Paulo');
+      const spHour = new Date(probe).getHours();
       const sp = computeStats(input);
-      process.env.TZ = 'Asia/Tokyo';
+      vi.stubEnv('TZ', 'Asia/Tokyo');
+      const tokyoHour = new Date(probe).getHours();
       const tokyo = computeStats(input);
+      expect(spHour).not.toBe(tokyoHour); // o fuso do processo mudou de verdade
       expect(sp).toEqual(utc);
       expect(tokyo).toEqual(utc);
       expect(utc.people[0]!.byHour[23]).toBe(1);
     } finally {
-      if (original === undefined) delete process.env.TZ;
-      else process.env.TZ = original;
+      vi.unstubAllEnvs();
     }
   });
 
