@@ -1,4 +1,6 @@
 {
+  // UI (React, com DOM). O núcleo sem DOM (src/core, src/worker, src/mocks) fica em tsconfig.core.json;
+  // quando a UI importa algo do núcleo (ex.: src/core/types.ts), o arquivo também é checado aqui.
   "compilerOptions": {
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
     "target": "ES2022",
@@ -25,5 +27,6 @@
     "noUncheckedSideEffectImports": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests/setup-ui.ts", "tests/**/*.tsx"],
+  "exclude": ["src/core", "src/worker", "src/mocks"]
 }
