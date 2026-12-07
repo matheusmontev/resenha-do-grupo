@@ -1,0 +1,55 @@
+/**
+ * Validação do arquivo escolhido no Estúdio, ANTES de ler o conteúdo.
+ * Confere só extensão e tamanho; o formato da conversa é conferido pelo parser (Tarefas 2 e 6).
+ */
+import { formatNumber } from '../format.ts';
+
+/** Extensões aceitas (a exportação do WhatsApp gera `.txt` no Android e `.zip` no iPhone). */
+export const ACCEPTED_EXTENSIONS = ['.txt', '.zip'] as const;
+
+/** Valor do atributo `accept` do `<input type="file">`. */
+export const ACCEPT_ATTRIBUTE = '.txt,.zip,text/plain,application/zip';
+
+/**
+ * Tamanho máximo: 100 MB. Uma exportação sem mídia com 100 mil mensagens fica bem abaixo de 20 MB;
+ * acima disso quase sempre é uma exportação COM mídia (fotos e vídeos dentro do `.zip`).
+ */
+export const MAX_FILE_BYTES = 100 * 1024 * 1024;
+
+export type FileCheck = { ok: true } | { ok: false; message: string };
+
+/** Tamanho legível: "850 KB", "12,4 MB". */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${formatNumber(bytes)} bytes`;
+  if (bytes < 1024 * 1024) return `${formatNumber(Math.round(bytes / 1024))} KB`;
+  return `${new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 }).format(bytes / (1024 * 1024))} MB`;
+}
+
+function extensionOf(name: string): string {
+  const dot = name.lastIndexOf('.');
+  return dot === -1 ? '' : name.slice(dot).toLowerCase();
+}
+
+/** Confere extensão (`.txt`/`.zip`, sem diferenciar maiúsculas) e tamanho (1 byte a `MAX_FILE_BYTES`). */
+export function checkFile(file: { name: string; size: number }): FileCheck {
+  const ext = extensionOf(file.name);
+  if (!(ACCEPTED_EXTENSIONS as readonly string[]).includes(ext)) {
+    return {
+      ok: false,
+      message: `"${file.name}" não é uma exportação do WhatsApp. Escolha o arquivo .txt ou .zip que o WhatsApp gera em "Exportar conversa".`,
+    };
+  }
+  if (file.size === 0) {
+    return {
+      ok: false,
+      message: `"${file.name}" está vazio. Exporte a conversa de novo e escolha o arquivo gerado.`,
+    };
+  }
+  if (file.size > MAX_FILE_BYTES) {
+    return {
+      ok: false,
+      message: `"${file.name}" tem ${formatBytes(file.size)}, acima do limite de ${formatBytes(MAX_FILE_BYTES)}. Exporte de novo escolhendo "Sem mídia".`,
+    };
+  }
+  return { ok: true };
+}
