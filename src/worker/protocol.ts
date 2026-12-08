@@ -94,10 +94,11 @@ export const MAX_PROGRESS_PERCENT = 99;
 export const MAX_WARNING_LENGTH = 300;
 
 /**
- * Tamanho máximo do arquivo aceito pelo worker: o mesmo limite do Estúdio (`MAX_FILE_BYTES` em
- * `src/ui/studio/validateFile.ts`; um teste confere que são iguais).
+ * Tamanho máximo do arquivo aceito pelo worker (1 GB): o mesmo teto do Estúdio (`MAX_FILE_BYTES` em
+ * `src/ui/studio/validateFile.ts`; um teste confere que são iguais). Acima de 100 MB o Estúdio pede
+ * confirmação antes (`LARGE_FILE_BYTES`).
  */
-export const MAX_FILE_BYTES = 100 * 1024 * 1024;
+export const MAX_FILE_BYTES = 1024 * 1024 * 1024;
 
 /** Arquivo enviado ao worker (`File` no navegador; `Blob` com `name` opcional nos testes). */
 export type WorkerFile = Blob & { name?: string };

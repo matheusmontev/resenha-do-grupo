@@ -88,6 +88,26 @@ describe('readExport: .zip', () => {
     expect(parseChat(text, { sourceName }).title).toBe('Ana');
   });
 
+  it('zip renomeado (sem extensão, fora do padrão): o título vem do .txt de dentro', async () => {
+    const file = await zipBlob(
+      { 'Conversa do WhatsApp com Kit festa 🎉.txt': CHAT, 'IMG-20260101-WA0001.jpg': new Uint8Array([1]) },
+      'Kit festa mídia ',
+    );
+    const { text, sourceName } = await readExport(file);
+    expect(sourceName).toBe('Conversa do WhatsApp com Kit festa 🎉.txt');
+    expect(parseChat(text, { sourceName }).title).toBe('Kit festa 🎉');
+  });
+
+  it('zip com nome no padrão: o nome do .zip continua valendo', async () => {
+    const file = await zipBlob({ 'Conversa do WhatsApp com Outro.txt': CHAT }, 'WhatsApp Chat - Ana.zip');
+    expect((await readExport(file)).sourceName).toBe('WhatsApp Chat - Ana.zip');
+  });
+
+  it('zip renomeado com _chat.txt (iPhone): mantém o nome do .zip', async () => {
+    const file = await zipBlob({ '_chat.txt': CHAT }, 'qualquer.zip');
+    expect((await readExport(file)).sourceName).toBe('qualquer.zip');
+  });
+
   it('Android: prefere "Conversa do WhatsApp com …" e ignora metadados do macOS', async () => {
     const file = await zipBlob({
       '__MACOSX/._Conversa do WhatsApp com Ana.txt': 'lixo',

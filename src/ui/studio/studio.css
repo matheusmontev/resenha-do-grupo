@@ -256,3 +256,54 @@
   font-size: var(--text-sm);
   color: var(--color-text-muted);
 }
+
+/* Confirmação de arquivo grande (acima de 100 MB) */
+.large-file-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: rgb(28 25 23 / 0.55);
+}
+
+.large-file-dialog {
+  width: min(100%, 28rem);
+  max-height: calc(100dvh - 2 * var(--space-4));
+  overflow-y: auto;
+  padding: var(--space-6);
+  border: 3px solid var(--color-edge);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-sticker);
+  overflow-wrap: anywhere;
+}
+
+.large-file-dialog p {
+  margin: 0 0 var(--space-3);
+}
+
+.large-file-title {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-lg);
+  color: var(--color-heading);
+}
+
+.large-file-tip {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.large-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.large-file-actions .btn {
+  flex: 1 1 auto;
+}

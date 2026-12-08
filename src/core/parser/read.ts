@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import { ParseError } from './errors.ts';
 import { detectPlatform, matchHeader } from './header.ts';
 import { classifySystem } from './system.ts';
+import { titleFromFileName } from './title.ts';
 import { hasSpecialChars, isBlank, normalizeSpaces, stripBidi, stripLeadingBidi } from './text.ts';
 
 /** Codificação em que o texto foi lido. */
@@ -10,7 +11,11 @@ export type TextEncoding = 'utf-8' | 'utf-16le' | 'utf-16be' | 'windows-1252';
 /** Texto da conversa e nome do arquivo de origem. */
 export interface ExportText {
   text: string;
-  /** Nome do arquivo enviado (o `.zip`, se for zip); vazio se o `Blob` não tiver nome. */
+  /**
+   * Nome do arquivo enviado (o `.zip`, se for zip); vazio se o `Blob` não tiver nome. Se o nome do `.zip`
+   * não seguir o padrão do WhatsApp (renomeado ao passar por Drive, e-mail etc.) e o do `.txt` de dentro
+   * seguir, vale o do `.txt`: é dele que `parseChat` tira o título.
+   */
   sourceName: string;
   /** Codificação usada para ler o texto. */
   encoding: TextEncoding;
@@ -61,6 +66,11 @@ function isZip(bytes: Uint8Array): boolean {
 export interface DecodedText {
   text: string;
   encoding: TextEncoding;
+}
+
+/** Texto escolhido dentro do zip e o caminho do `.txt` de onde veio (`null` se nenhum tinha conteúdo). */
+interface ZipText extends DecodedText {
+  entryName: string | null;
 }
 
 /**
@@ -218,7 +228,7 @@ function inflateWithLimit(entry: JSZip.JSZipObject, maxBytes: number): Promise<U
   });
 }
 
-async function readZip(bytes: Uint8Array, maxTextBytes: number): Promise<DecodedText> {
+async function readZip(bytes: Uint8Array, maxTextBytes: number): Promise<ZipText> {
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(bytes);
@@ -267,12 +277,12 @@ async function readZip(bytes: Uint8Array, maxTextBytes: number): Promise<Decoded
   const chosen = best ?? fallback;
   if (chosen === null) {
     if (firstError !== null) throw firstError;
-    return { text: '', encoding: 'utf-8' };
+    return { text: '', encoding: 'utf-8', entryName: null };
   }
   // Integridade: o JSZip confere o tamanho, mas não o CRC32 no modo em fluxo; conferimos aqui.
   const crc = declaredCrc(chosen.entry);
   if (crc !== null && crc32(chosen.data) !== crc) throw new ParseError('invalid_zip');
-  return chosen.decoded;
+  return { ...chosen.decoded, entryName: chosen.entry.name };
 }
 
 /**
@@ -283,7 +293,7 @@ async function readZip(bytes: Uint8Array, maxTextBytes: number): Promise<Decoded
 export async function readExport(file: ExportFile, limits: ReadLimits = {}): Promise<ExportText> {
   const maxFileBytes = limits.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
   const maxTextBytes = limits.maxTextBytes ?? DEFAULT_MAX_TEXT_BYTES;
-  const sourceName = file.name ?? '';
+  let sourceName = file.name ?? '';
   if (file.size === 0) throw new ParseError('empty');
   if (file.size > maxFileBytes) throw new ParseError('too_large');
   // Só a assinatura primeiro: os limites são conferidos ANTES de ler o arquivo inteiro na memória.
@@ -292,7 +302,14 @@ export async function readExport(file: ExportFile, limits: ReadLimits = {}): Pro
   let decoded: DecodedText;
   if (isZip(signature)) {
     // No zip, o tamanho descompactado é conferido (declarado e em fluxo) antes de descompactar.
-    decoded = await readZip(new Uint8Array(await file.arrayBuffer()), maxTextBytes);
+    const zipped = await readZip(new Uint8Array(await file.arrayBuffer()), maxTextBytes);
+    decoded = zipped;
+    if (
+      titleFromFileName(sourceName) === undefined &&
+      titleFromFileName(zipped.entryName ?? '') !== undefined
+    ) {
+      sourceName = zipped.entryName ?? sourceName;
+    }
   } else if (/\.zip$/i.test(sourceName)) {
     throw new ParseError('invalid_zip');
   } else {

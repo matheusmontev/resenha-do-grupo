@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { Studio, type StudioProps, type StudioStatus } from './Studio.tsx';
-import { MAX_FILE_BYTES } from './validateFile.ts';
+import { LARGE_FILE_BYTES, MAX_FILE_BYTES } from './validateFile.ts';
 
 function renderStudio(props: Partial<StudioProps> = {}) {
   const handlers = { onFile: vi.fn(), onCancel: vi.fn(), onRetry: vi.fn() };
@@ -49,15 +49,81 @@ describe('Studio: casos extras (testador)', () => {
     expect(fileInput()).toHaveAccessibleDescription(/não é uma exportação/);
   });
 
-  it('arquivo de 100 MB exatos passa; 100 MB + 1 byte é recusado com o tamanho na mensagem', () => {
+  it('acima de 1 GB é recusado com o tamanho na mensagem, sem pedir confirmação', () => {
     const { onFile } = renderStudio();
     fireEvent.change(fileInput(), { target: { files: [makeFile('grande.zip', MAX_FILE_BYTES + 1)] } });
     expect(onFile).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toHaveTextContent('"grande.zip" tem 100 MB, acima do limite de 100 MB');
-    const ok = makeFile('limite.zip', MAX_FILE_BYTES);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('"grande.zip" tem 1 GB, acima do limite de 1 GB');
+  });
+
+  it('100 MB exatos passam direto, sem confirmação', () => {
+    const { onFile } = renderStudio();
+    const ok = makeFile('limite.zip', LARGE_FILE_BYTES);
     fireEvent.change(fileInput(), { target: { files: [ok] } });
     expect(onFile).toHaveBeenCalledWith(ok);
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  describe('arquivo acima de 100 MB: confirmação', () => {
+    const big = () => makeFile('Kit festa mídia', LARGE_FILE_BYTES + 1);
+
+    it('mostra o aviso com nome e tamanho e só envia depois de "Continuar mesmo assim"', () => {
+      const { onFile } = renderStudio();
+      const file = big();
+      fireEvent.change(fileInput(), { target: { files: [file] } });
+      expect(onFile).not.toHaveBeenCalled();
+      const dialog = screen.getByRole('alertdialog', { name: /Arquivo pesadão/ });
+      expect(dialog).toHaveAttribute('aria-modal', 'true');
+      expect(dialog).toHaveAccessibleDescription(/“Kit festa mídia” tem 100 MB, mais de 100 MB/);
+      expect(dialog).toHaveAccessibleDescription(/pode ficar lento ou até travar/);
+      expect(screen.getByRole('button', { name: 'Cancelar' })).toHaveFocus();
+      fireEvent.click(screen.getByRole('button', { name: 'Continuar mesmo assim' }));
+      expect(onFile).toHaveBeenCalledTimes(1);
+      expect(onFile).toHaveBeenCalledWith(file);
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+
+    it('também pede confirmação ao arrastar e soltar', () => {
+      const { onFile } = renderStudio();
+      const zone = screen.getByText('Solte aqui o arquivo da conversa').closest('label')!;
+      fireEvent.drop(zone, { dataTransfer: { files: [big()] } });
+      expect(onFile).not.toHaveBeenCalled();
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['botão Cancelar', () => fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))],
+      ['tecla Esc', () => fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' })],
+      ['clique fora', () => fireEvent.click(screen.getByRole('alertdialog').parentElement!)],
+    ])('%s cancela sem enviar e devolve o foco ao seletor', (_label, cancel) => {
+      const { onFile } = renderStudio();
+      fireEvent.change(fileInput(), { target: { files: [big()] } });
+      cancel();
+      expect(onFile).not.toHaveBeenCalled();
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(fileInput()).toHaveFocus();
+    });
+
+    it('clique dentro do aviso não cancela', () => {
+      renderStudio();
+      fireEvent.change(fileInput(), { target: { files: [big()] } });
+      fireEvent.click(screen.getByRole('alertdialog'));
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    });
+
+    it('Tab e Shift+Tab ficam presos entre os dois botões', () => {
+      renderStudio();
+      fireEvent.change(fileInput(), { target: { files: [big()] } });
+      const dialog = screen.getByRole('alertdialog');
+      const cancel = screen.getByRole('button', { name: 'Cancelar' });
+      const go = screen.getByRole('button', { name: 'Continuar mesmo assim' });
+      fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+      expect(go).toHaveFocus();
+      fireEvent.keyDown(dialog, { key: 'Tab' });
+      expect(cancel).toHaveFocus();
+    });
   });
 
   it('dois arquivos pelo seletor: recusa e não chama onFile', () => {

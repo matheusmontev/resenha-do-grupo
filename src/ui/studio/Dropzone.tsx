@@ -1,8 +1,9 @@
 import { useId, useState, type ChangeEvent, type DragEvent, type Ref } from 'react';
+import { LargeFileDialog } from './LargeFileDialog.tsx';
 import { ACCEPT_ATTRIBUTE, checkFile } from './validateFile.ts';
 
 export interface DropzoneProps {
-  /** Chamado só com arquivo válido (extensão e tamanho conferidos). */
+  /** Chamado só com arquivo válido (extensão e tamanho conferidos; acima de 100 MB, depois de confirmar). */
   onFile: (file: File) => void;
   disabled?: boolean;
   /** Ref do `<input type="file">`, para o Estúdio devolver o foco a ele. */
@@ -29,6 +30,8 @@ export function Dropzone({ onFile, disabled = false, inputRef }: DropzoneProps) 
   const errorId = useId();
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Arquivo grande esperando a confirmação da pessoa. */
+  const [pending, setPending] = useState<File | null>(null);
 
   function accept(files: FileList | null, from: 'picker' | 'drop') {
     if (!files || files.length === 0) {
@@ -49,7 +52,22 @@ export function Dropzone({ onFile, disabled = false, inputRef }: DropzoneProps) 
       return;
     }
     setError(null);
+    if (check.large) {
+      setPending(file);
+      return;
+    }
     onFile(file);
+  }
+
+  function confirmLarge() {
+    const file = pending;
+    setPending(null);
+    if (file) onFile(file);
+  }
+
+  function cancelLarge() {
+    setPending(null);
+    document.getElementById(inputId)?.focus();
   }
 
   function handleChange(event: ChangeEvent<HTMLInputElement>) {
@@ -110,7 +128,7 @@ export function Dropzone({ onFile, disabled = false, inputRef }: DropzoneProps) 
         </span>
         <span className="dropzone-action">ou toque para escolher</span>
         <span id={hintId} className="dropzone-hint">
-          Aceita .txt ou .zip exportado do WhatsApp, até 100 MB.
+          Aceita .txt ou .zip exportado do WhatsApp. Sem mídia fica bem mais leve.
         </span>
       </label>
       {error && (
@@ -118,6 +136,7 @@ export function Dropzone({ onFile, disabled = false, inputRef }: DropzoneProps) 
           {error}
         </p>
       )}
+      {pending && <LargeFileDialog file={pending} onConfirm={confirmLarge} onCancel={cancelLarge} />}
     </div>
   );
 }
