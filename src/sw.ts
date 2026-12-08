@@ -20,7 +20,7 @@ declare let self: ServiceWorkerGlobalScope & {
 // Registrado antes do Workbox: o POST do share target nunca deve chegar à rede.
 self.addEventListener('fetch', (event) => {
   if (isShareTargetRequest(event.request, self.location.origin)) {
-    event.respondWith(handleShareTarget(event.request, self.caches));
+    event.respondWith(handleShareTarget(event.request, self.caches, self.location.origin));
   }
 });
 

@@ -116,17 +116,45 @@ export async function takeSharedFile(storage: CacheStorageLike): Promise<File | 
 /**
  * Trata o POST do share target dentro do service worker: guarda o arquivo (se veio um aceito) e redireciona
  * para o Estúdio. Sem arquivo aceito, o Estúdio não encontra nada e avisa a pessoa.
+ * POST vindo de outro site (`isTrustedShareLaunch` falso) é descartado sem guardar nada.
  * Sempre responde com 303 (o navegador segue com GET): um erro aqui não pode deixar a PWA numa tela em branco.
  */
-export async function handleShareTarget(request: Request, storage: CacheStorageLike): Promise<Response> {
+export async function handleShareTarget(
+  request: Request,
+  storage: CacheStorageLike,
+  origin: string,
+): Promise<Response> {
   try {
     await storage.delete(SHARE_CACHE);
+    if (!isTrustedShareLaunch(request, origin)) {
+      console.warn('[share target] POST de outro site ignorado');
+      return new Response(null, { status: 303, headers: { Location: SHARE_REDIRECT } });
+    }
     const file = pickSharedFile(await request.formData());
     if (file) await storeSharedFile(storage, file);
   } catch (error) {
     console.error('[share target] não foi possível guardar o arquivo compartilhado', error);
   }
   return new Response(null, { status: 303, headers: { Location: SHARE_REDIRECT } });
+}
+
+/**
+ * `true` se o POST parece vir do próprio sistema (o "Compartilhar" do Android) e não de um formulário de outro
+ * site tentando empurrar um arquivo para o Estúdio. O lançamento pelo sistema não tem site de origem:
+ * `Sec-Fetch-Site: none` (ou o cabeçalho ausente, quando o navegador não o expõe ao service worker) e sem
+ * `Referer` de outra origem. Um POST entre sites traz `cross-site`/`same-site` ou um `Referer` externo.
+ */
+export function isTrustedShareLaunch(request: Request, origin: string): boolean {
+  const site = request.headers.get('Sec-Fetch-Site');
+  if (site !== null && site !== 'none' && site !== 'same-origin') return false;
+  if (request.referrer && request.referrer !== 'about:client') {
+    try {
+      if (new URL(request.referrer).origin !== origin) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** `true` se a requisição é o POST do share target (mesma origem do service worker). */

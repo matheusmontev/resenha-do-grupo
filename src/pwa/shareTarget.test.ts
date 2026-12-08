@@ -7,6 +7,7 @@ import {
   SHARE_REDIRECT,
   handleShareTarget,
   isShareTargetRequest,
+  isTrustedShareLaunch,
   pickSharedFile,
   storeSharedFile,
   takeSharedFile,
@@ -22,8 +23,8 @@ function form(...entries: [string, string | File][]): FormData {
   return data;
 }
 
-function sharePost(data: FormData): Request {
-  return new Request(`${ORIGIN}${SHARE_ACTION}`, { method: 'POST', body: data });
+function sharePost(data: FormData, init: RequestInit = {}): Request {
+  return new Request(`${ORIGIN}${SHARE_ACTION}`, { method: 'POST', body: data, ...init });
 }
 
 afterEach(() => {
@@ -101,7 +102,7 @@ describe('handleShareTarget (service worker)', () => {
   it('guarda o arquivo e redireciona com 303 para o Estúdio', async () => {
     const caches = new MemoryCaches();
     const file = new File([CHAT], 'conversa.txt', { type: 'text/plain' });
-    const response = await handleShareTarget(sharePost(form([SHARE_FILE_FIELD, file])), caches);
+    const response = await handleShareTarget(sharePost(form([SHARE_FILE_FIELD, file])), caches, ORIGIN);
     expect(response.status).toBe(303);
     expect(response.headers.get('Location')).toBe(SHARE_REDIRECT);
     expect(await (await takeSharedFile(caches))?.text()).toBe(CHAT);
@@ -110,7 +111,7 @@ describe('handleShareTarget (service worker)', () => {
   it('sem arquivo aceito: não guarda nada (e limpa sobra antiga), mas redireciona igual', async () => {
     const caches = new MemoryCaches();
     await storeSharedFile(caches, new File(['velho'], 'velho.txt'));
-    const response = await handleShareTarget(sharePost(form(['texto', 'olha isso'])), caches);
+    const response = await handleShareTarget(sharePost(form(['texto', 'olha isso'])), caches, ORIGIN);
     expect(response.status).toBe(303);
     expect(response.headers.get('Location')).toBe(SHARE_REDIRECT);
     expect(await takeSharedFile(caches)).toBeNull();
@@ -120,7 +121,7 @@ describe('handleShareTarget (service worker)', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const caches = new MemoryCaches();
     const request = new Request(`${ORIGIN}${SHARE_ACTION}`, { method: 'POST', body: 'não é multipart' });
-    const response = await handleShareTarget(request, caches);
+    const response = await handleShareTarget(request, caches, ORIGIN);
     expect(response.status).toBe(303);
     expect(error).toHaveBeenCalled();
     expect(await takeSharedFile(caches)).toBeNull();
@@ -138,5 +139,42 @@ describe('handleShareTarget (service worker)', () => {
     expect(
       isShareTargetRequest(new Request(`https://outro.test${SHARE_ACTION}`, { method: 'POST' }), ORIGIN),
     ).toBe(false);
+  });
+
+  it('POST de outro site (CSRF) é ignorado: nada guardado, redireciona igual', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const caches = new MemoryCaches();
+    const file = new File([CHAT], 'intruso.txt', { type: 'text/plain' });
+    for (const init of [
+      { headers: { 'Sec-Fetch-Site': 'cross-site' } },
+      { headers: { 'Sec-Fetch-Site': 'same-site' } },
+      { referrer: 'https://malicioso.test/pagina' },
+    ]) {
+      const response = await handleShareTarget(
+        sharePost(form([SHARE_FILE_FIELD, file]), init),
+        caches,
+        ORIGIN,
+      );
+      expect(response.status).toBe(303);
+      expect(await takeSharedFile(caches)).toBeNull();
+    }
+    expect(warn).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('isTrustedShareLaunch', () => {
+  const post = (init: RequestInit) => new Request(`${ORIGIN}${SHARE_ACTION}`, { method: 'POST', ...init });
+
+  it('aceita o lançamento pelo sistema (sem site de origem) e a própria origem', () => {
+    expect(isTrustedShareLaunch(post({}), ORIGIN)).toBe(true);
+    expect(isTrustedShareLaunch(post({ headers: { 'Sec-Fetch-Site': 'none' } }), ORIGIN)).toBe(true);
+    expect(isTrustedShareLaunch(post({ headers: { 'Sec-Fetch-Site': 'same-origin' } }), ORIGIN)).toBe(true);
+    expect(isTrustedShareLaunch(post({ referrer: `${ORIGIN}/estudio` }), ORIGIN)).toBe(true);
+  });
+
+  it('recusa cross-site, same-site e Referer de outra origem', () => {
+    expect(isTrustedShareLaunch(post({ headers: { 'Sec-Fetch-Site': 'cross-site' } }), ORIGIN)).toBe(false);
+    expect(isTrustedShareLaunch(post({ headers: { 'Sec-Fetch-Site': 'same-site' } }), ORIGIN)).toBe(false);
+    expect(isTrustedShareLaunch(post({ referrer: 'https://malicioso.test/' }), ORIGIN)).toBe(false);
   });
 });
