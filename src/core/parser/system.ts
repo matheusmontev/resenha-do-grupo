@@ -180,28 +180,66 @@ const RULES: Rule[] = [
 
 const ENCRYPTION = /criptografia de ponta a ponta/i;
 const SECURITY_CODE = /c[óo]digo de seguran[çc]a/i;
+/**
+ * Aviso do app sobre o próprio grupo ("Armazenamento de mídia deste grupo foi atualizado"): sem pessoa no
+ * começo, cita "deste grupo"/"desta comunidade". Último recurso, depois das regras com pessoa.
+ */
+const GROUP_NOTICE = /\b(?:deste|neste) grupo\b|\b(?:desta|nesta) comunidade\b/i;
+
+/**
+ * Mesma regra com o grupo guloso `(.+)`: acha a ÚLTIMA ocorrência do verbo em tempo linear. Usada uma
+ * vez quando a cauda falha na primeira ocorrência ("Bia saiu com Ana saiu" → ator "Bia saiu com Ana").
+ */
+const GREEDY: ReadonlyMap<Rule, RegExp> = new Map(
+  RULES.filter((r) => r.tail !== undefined && r.prefix.source.includes('(.+?)')).map((r) => [
+    r,
+    new RegExp(r.prefix.source.replace('(.+?)', '(.+)'), r.prefix.flags),
+  ]),
+);
+
+/** `undefined`: o verbo nem aparece; `null`: apareceu, mas a cauda não fechou. */
+function tryRule(rule: Rule, prefix: RegExp, s: string): SystemMatch | null | undefined {
+  const m = prefix.exec(s);
+  if (!m) return undefined;
+  const rest = s.slice(m[0].length);
+  let t: RegExpExecArray | null = null;
+  if (rule.tail) {
+    t = rule.tail.exec(rest);
+    if (!t) return null;
+  }
+  return rule.build((m[1] ?? '').trim(), t, rest);
+}
 
 /** Aplica as regras sem o limite de tamanho (exportada só para o teste de escala). */
-export function matchSystemRules(s: string): SystemMatch | null {
+export function matchSystemRules(s: string, groupNotice = true): SystemMatch | null {
   if (ENCRYPTION.test(s)) return { kind: 'encryption_notice' };
   for (const rule of RULES) {
-    const m = rule.prefix.exec(s);
-    if (!m) continue;
-    const rest = s.slice(m[0].length);
-    let t: RegExpExecArray | null = null;
-    if (rule.tail) {
-      t = rule.tail.exec(rest);
-      if (!t) continue;
-    }
-    return rule.build((m[1] ?? '').trim(), t, rest);
+    const first = tryRule(rule, rule.prefix, s);
+    if (first) return first;
+    if (first === undefined) continue;
+    // A cauda falhou na 1ª ocorrência do verbo: tenta a última (no máximo 2 tentativas por regra).
+    const greedy = GREEDY.get(rule);
+    const last = greedy === undefined ? undefined : tryRule(rule, greedy, s);
+    if (last) return last;
   }
   if (SECURITY_CODE.test(s)) return { kind: 'security_code_changed' };
+  if (groupNotice && GROUP_NOTICE.test(s)) return { kind: 'other' };
   return null;
 }
 
-/** Reconhece uma linha de sistema; `null` se o texto não parece sistema (ou é longo demais para ser). */
-export function classifySystem(content: string): SystemMatch | null {
+/** `true` se o texto é um aviso do app sobre o próprio grupo ("… deste grupo …"). */
+export function isGroupNotice(content: string): boolean {
+  const s = content.trim();
+  return s !== '' && s.length <= MAX_SYSTEM_LINE && GROUP_NOTICE.test(s);
+}
+
+/**
+ * Reconhece uma linha de sistema; `null` se o texto não parece sistema (ou é longo demais para ser).
+ * `groupNotice: false` ignora o último recurso "… deste grupo …" (usado em falas assinadas por alguém no
+ * iPhone: quem decide é o parser, olhando quem assina).
+ */
+export function classifySystem(content: string, groupNotice = true): SystemMatch | null {
   const s = content.trim();
   if (s === '' || s.length > MAX_SYSTEM_LINE) return null;
-  return matchSystemRules(s);
+  return matchSystemRules(s, groupNotice);
 }

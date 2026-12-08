@@ -2,6 +2,7 @@ import type { ParsedChat, SystemEventKind } from '../types.ts';
 
 /** Invisíveis que nunca podem sobrar em nomes (inclui espaços duros). */
 const INVISIBLE = new RegExp('[\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF\\u202F\\u00A0]');
+const INVISIBLE_GLOBAL = new RegExp(INVISIBLE.source, 'g');
 /** Marcas de direção/BOM que não podem sobrar no `raw` dos eventos. */
 const BIDI = new RegExp('[\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF]');
 /** Marcador que sobrou no FIM do texto (no meio, é texto que a pessoa escreveu). */
@@ -17,7 +18,8 @@ const GROUP_EVENTS: ReadonlySet<SystemEventKind> = new Set([
 ]);
 
 function nameProblem(name: string): string | null {
-  if (name === '' || name !== name.trim()) return 'vazio ou com espaço nas pontas';
+  if (name.replace(INVISIBLE_GLOBAL, '').trim() === '') return 'vazio ou só com invisíveis';
+  if (name !== name.trim()) return 'com espaço nas pontas';
   if (INVISIBLE.test(name)) return 'com caractere invisível';
   if (/\s{2}/.test(name)) return 'com espaços repetidos';
   return null;
@@ -57,6 +59,8 @@ export function checkParsedChat(chat: ParsedChat): string[] {
   if (new Set(chat.participants).size !== chat.participants.length) problems.push('participante repetido');
   for (const p of chat.participants) {
     if (!counts.has(p)) problems.push(`participante sem mensagem: ${p}`);
+    const bad = nameProblem(p);
+    if (bad !== null) problems.push(`participante ${bad}: "${p}"`);
   }
   for (const a of counts.keys()) {
     if (!chat.participants.includes(a)) problems.push(`autor fora de participants: ${a}`);
