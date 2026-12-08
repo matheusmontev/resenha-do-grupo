@@ -1,3 +1,5 @@
+// Testes rodam fora de UTC: uso acidental de hora local (getHours, toLocaleString sem timeZone) quebra aqui e no CI.
+process.env.TZ ||= 'Asia/Tokyo';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
