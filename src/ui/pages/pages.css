@@ -329,3 +329,69 @@
   margin: 0;
   padding-left: var(--space-6);
 }
+
+/* Páginas institucionais (Privacidade, Termos, FAQ) */
+.info {
+  display: grid;
+  gap: var(--space-8);
+  max-width: 48rem;
+}
+
+.info-header h1 {
+  margin: 0;
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-black);
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: var(--color-heading);
+}
+
+.info-lead {
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-lg);
+}
+
+.info-updated {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.info-body {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.info-body section {
+  padding: var(--space-6);
+  border: var(--edge-width) solid var(--color-edge);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sticker-sm);
+}
+
+.info-body h2 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-xl);
+  line-height: 1.2;
+}
+
+.info-body p,
+.info-body ul {
+  margin: 0 0 var(--space-3);
+  max-width: 65ch;
+}
+
+.info-body > section > :last-child {
+  margin-bottom: 0;
+}
+
+.info-body li + li {
+  margin-top: var(--space-2);
+}
+
+.info-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}

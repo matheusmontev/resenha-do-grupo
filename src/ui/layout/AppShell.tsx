@@ -34,9 +34,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </a>
       <header className="site-header">
         <Link to="/" className="brand" aria-label="Resenha do Grupo, página inicial">
-          <span className="brand-bubble" aria-hidden="true">
-            R
-          </span>
+          <img className="brand-logo" src="/favicon.svg" alt="" width="36" height="36" />
           <span className="brand-name">Resenha do Grupo</span>
         </Link>
         <nav aria-label="Principal" className="site-nav">
@@ -56,6 +54,17 @@ export function AppShell({ children }: { children: ReactNode }) {
           <strong>Resenha do Grupo</strong> lê a conversa aqui no seu aparelho. Nenhuma mensagem é enviada
           para servidor nenhum.
         </p>
+        <nav aria-label="Institucional" className="site-footer-nav">
+          <Link to="/privacidade" aria-current={pathname === '/privacidade' ? 'page' : undefined}>
+            Privacidade
+          </Link>
+          <Link to="/termos" aria-current={pathname === '/termos' ? 'page' : undefined}>
+            Termos de uso
+          </Link>
+          <Link to="/faq" aria-current={pathname === '/faq' ? 'page' : undefined}>
+            Perguntas frequentes
+          </Link>
+        </nav>
         <p className="site-footer-note">Projeto independente, sem ligação com o WhatsApp ou a Meta.</p>
       </footer>
     </div>

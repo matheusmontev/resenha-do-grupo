@@ -1,0 +1,69 @@
+/* Link compartilhável (Tarefa 8): rota /r e botão "Copiar link" do /relatorio. */
+.shared-loading {
+  padding-block: var(--space-12);
+  font-size: var(--text-lg);
+  color: var(--color-text-muted);
+}
+
+.share-link {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  padding: clamp(var(--space-4), 4vw, var(--space-8));
+  background: var(--color-surface);
+}
+
+.share-link h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-black);
+  color: var(--color-heading);
+}
+
+.share-link p {
+  margin: 0;
+  max-width: 60ch;
+}
+
+.share-link-confirm,
+.share-link-manual {
+  display: grid;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.share-link-notice {
+  padding: var(--space-3) var(--space-4);
+  border: 2px dashed var(--color-edge);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-alt);
+}
+
+.share-link-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.share-link-done {
+  font-weight: var(--weight-bold);
+}
+
+.share-link-field {
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  background: var(--color-surface-alt);
+  word-break: break-all;
+  resize: vertical;
+}
+
+.share-link-long {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
