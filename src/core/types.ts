@@ -356,7 +356,9 @@ export interface ChatStats {
    *   base + `U+FE0F` + `U+20E3`;
    * - tom de pele é preservado (base + modificador, sem `U+FE0F`);
    * - tags (`U+E0020`–`U+E007F`) só aparecem nas 3 bandeiras de subdivisão válidas (Inglaterra, Escócia,
-   *   País de Gales); nenhuma outra chave tem tags.
+   *   País de Gales); nenhuma outra chave tem tags;
+   * - sequência ZWJ só vira 1 chave com até 4 componentes (E7; família e beijo têm 4): acima disso cada
+   *   componente conta separado, e nenhuma chave tem mais de 3 ZWJ.
    * Vai para o link (decisão 19); a projeção da Tarefa 8 pode revalidar as chaves.
    */
   topEmojis: Count[];

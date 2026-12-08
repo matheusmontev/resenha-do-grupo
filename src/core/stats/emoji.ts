@@ -26,8 +26,12 @@
  * - tags (`U+E0020`–`U+E007F`) só ficam nas 3 bandeiras válidas; qualquer outra sequência de tags é
  *   descartada da chave (a figura base continua contando).
  *
+ * - sequência ZWJ com mais de 4 componentes (E7) não é um emoji único: cada componente vira uma ocorrência
+ *   separada; nenhuma chave tem mais de 3 ZWJ.
+ *
  * Exemplos: coração com e sem `U+FE0F` → mesma chave; bandeira arco-íris com e sem `U+FE0F` → mesma chave;
- * "V" com tom de pele, com e sem `U+FE0F` → mesma chave, com o tom.
+ * "V" com tom de pele, com e sem `U+FE0F` → mesma chave, com o tom; família de 4 → 1 chave; 50 rostos
+ * unidos por ZWJ → 50 ocorrências de 1 rosto.
  */
 
 const PREFILTER_RE = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u{20e3}]/u;
@@ -97,13 +101,25 @@ export function canonicalEmoji(seq: string): string {
   return withoutTags.split(ZWJ).map(canonicalComponent).join(ZWJ);
 }
 
+/**
+ * Maior número de componentes pictográficos de uma sequência ZWJ que vira **uma** chave (E7). As maiores
+ * sequências RGI (família e casal se beijando) têm 4. Acima disso não é um emoji único plausível: cada
+ * componente conta separado, e nenhuma chave tem mais de 3 ZWJ.
+ */
+export const MAX_ZWJ_COMPONENTS = 4;
+
 /** Emojis do texto, na ordem em que aparecem (chaves canônicas, com repetição). */
 export function extractEmojis(text: string): string[] {
   if (!PREFILTER_RE.test(text)) return [];
   const found: string[] = [];
+  const push = (seq: string) => {
+    if (isCountable(seq)) found.push(canonicalEmoji(seq));
+  };
   for (const match of text.matchAll(EMOJI_RE)) {
     const seq = match[0];
-    if (isCountable(seq)) found.push(canonicalEmoji(seq));
+    const components = seq.split(ZWJ);
+    if (components.length > MAX_ZWJ_COMPONENTS) components.forEach(push);
+    else push(seq);
   }
   return found;
 }
