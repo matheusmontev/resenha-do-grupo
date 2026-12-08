@@ -219,9 +219,18 @@ const SCORED: readonly ScoredArchetype[] = [
   {
     archetype: ARCHETYPES.coracao,
     group: false,
-    score: (p, ctx) =>
-      ratio(pairCount(ctx.stats, 'loveWords', p.name), p.messages, ctx.sums.loveWords, ctx.sums.messages, 3),
-    min: 1.2,
+    // Arquétipo próprio da dupla: pesa 1,5× para ganhar de um empate com os genéricos.
+    score: (p, ctx) => {
+      const r = ratio(
+        pairCount(ctx.stats, 'loveWords', p.name),
+        p.messages,
+        ctx.sums.loveWords,
+        ctx.sums.messages,
+        3,
+      );
+      return r === null ? null : r * 1.5;
+    },
+    min: 1.5,
   },
 ];
 
