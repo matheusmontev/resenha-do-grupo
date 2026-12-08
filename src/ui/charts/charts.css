@@ -1,0 +1,195 @@
+.chart {
+  margin: 0;
+  min-width: 0;
+}
+
+/* Colunas */
+.col-chart {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.col-chart-svg {
+  display: block;
+  width: 100%;
+  height: clamp(8rem, 28vw, 13rem);
+  overflow: visible;
+}
+
+.chart-baseline {
+  stroke: var(--color-edge);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.chart-bar {
+  fill: var(--color-primary);
+  transform-origin: bottom;
+  transform-box: fill-box;
+  animation: bar-rise var(--duration-base) var(--ease-pop) both;
+}
+
+.chart-bar-peak {
+  /* Laranja escuro: 5,2:1 sobre branco (o laranja da marca dá só 2,8:1). */
+  fill: var(--color-secondary-strong);
+}
+
+@media (prefers-color-scheme: dark) {
+  .chart-bar {
+    fill: #a78bfa;
+  }
+
+  .chart-bar-peak {
+    fill: var(--color-accent);
+  }
+}
+
+@keyframes bar-rise {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+.col-chart-labels {
+  display: grid;
+  gap: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  text-align: center;
+  line-height: 1.2;
+}
+
+.col-chart-labels span {
+  min-width: 0;
+  overflow: visible;
+  white-space: nowrap;
+}
+
+.col-chart-labels small {
+  display: block;
+  font-size: 0.65rem;
+}
+
+.col-chart-labels .is-peak {
+  color: var(--color-text);
+  font-weight: var(--weight-bold);
+}
+
+/* Mapa de calor */
+.heatmap-grid {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: var(--space-2);
+}
+
+.heatmap-days {
+  /* Rótulos posicionados em % da altura do SVG: alinhados às 7 linhas em qualquer largura. */
+  position: relative;
+  font-size: var(--text-xs);
+  line-height: 1;
+  color: var(--color-text-muted);
+  text-align: right;
+}
+
+.heatmap-days span {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+}
+
+.heatmap-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.heat-cell {
+  fill: var(--heat-color);
+}
+
+.heat-cell-empty {
+  fill: var(--heat-empty);
+}
+
+.heatmap-hours {
+  position: relative;
+  grid-column: 2;
+  height: 1.25rem;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.heatmap-hours span {
+  position: absolute;
+  top: 0.15rem;
+  transform: translateX(-50%);
+}
+
+/* As pontas não passam da borda do gráfico. */
+.heatmap-hours .is-first {
+  transform: translateX(-25%);
+}
+
+.heatmap-hours .is-last {
+  transform: translateX(-75%);
+}
+
+.heatmap-legend {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.heatmap-legend-scale {
+  width: 5rem;
+  height: 0.6rem;
+  border-radius: var(--radius-full);
+  background: linear-gradient(90deg, var(--heat-empty), var(--heat-color));
+}
+
+/* Tabela alternativa (dados completos, acessível por teclado) */
+.chart-table {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.chart-table summary {
+  padding-block: var(--space-3);
+  font-weight: var(--weight-bold);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.chart-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.chart-table table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-table th,
+.chart-table td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.chart-table tbody th {
+  position: sticky;
+  left: 0;
+  background: var(--color-surface);
+  text-align: left;
+}
