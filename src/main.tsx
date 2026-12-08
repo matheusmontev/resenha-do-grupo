@@ -1,7 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App.tsx';
+// Tokens e estilos base primeiro: os CSS dos componentes (importados por App) vêm depois e podem sobrescrever.
 import './ui/theme.css';
+import App from './App.tsx';
 
 const root = document.getElementById('root');
 if (!root) {
