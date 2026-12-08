@@ -28,6 +28,9 @@ export default defineConfig({
           environment: 'jsdom',
           include: ['src/**/*.test.tsx', 'tests/**/*.test.tsx'],
           setupFiles: ['./tests/setup-ui.ts'],
+          // O relatório completo em jsdom é grande e consultas por papel (getByRole) são caras: com a máquina
+          // carregada (vários processos ao mesmo tempo), 5 s por teste não bastava e os testes falhavam por tempo.
+          testTimeout: 30_000,
         },
       },
     ],
