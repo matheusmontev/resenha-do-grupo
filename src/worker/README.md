@@ -23,24 +23,33 @@ UI → worker (um worker por arquivo):
 Worker → UI (union discriminada `WorkerResponse`; toda resposta repete o `jobId`):
 
 ```ts
-{ type: 'progress', jobId, stage: 'reading' | 'parsing' | 'stats' | 'trophies', percent: 0..100 } // inteiro, monotônico
-{ type: 'done', jobId, report: Report }                     // última mensagem do job
+{ type: 'progress', jobId, stage: 'reading' | 'parsing' | 'stats' | 'trophies', percent: 0..99 } // inteiro, monotônico
+{ type: 'done', jobId, report: Report, warnings: string[] } // última mensagem do job; é o "100%"
 { type: 'error', jobId, error: { code, message } }          // última mensagem do job; message em pt-BR
 ```
 
 Faixas de `percent`: leitura 0–15, parser 15–75 (progresso real do `parseChat`), estatísticas 75–92,
-troféus 92–100.
+relatório 92–99. O 100% só existe com o `done`: a barra nunca chega ao fim antes de o resultado estar na UI.
+
+`warnings` são os avisos da leitura (`ParsedChat.warnings`: linhas ignoradas, arquivo fora de UTF-8, ordem
+corrigida). São só contagens e texto fixo do parser, limitados a `MAX_WARNINGS` × `MAX_WARNING_LENGTH`, e
+ficam **fora do `Report`**: não vão para o link nem para os cards.
 
 Códigos de erro: os do parser (`empty`, `too_large`, `invalid_zip`, `zip_without_txt`, `unsupported_format`,
 `unsupported_language`, `too_few_participants`, com a mensagem de `PARSE_ERROR_MESSAGES`), `invalid_chat`
 (o motor de estatísticas recusou a conversa; a mensagem original não vai para a UI porque pode citar a
-conversa), `unexpected` (qualquer outro erro, mensagem genérica, sem stack) e `worker_failed` (o worker não
-abriu ou caiu; gerado pela UI).
+conversa), `file_unreadable` (o navegador não leu os bytes do arquivo local: `NotReadableError` e afins; a
+mensagem pede outra cópia local, não nova exportação) e `unexpected` (qualquer outro erro, mensagem genérica,
+sem stack). Gerados só pela UI: `worker_failed` (o worker não abriu, antes de qualquer resposta),
+`worker_interrupted` (caiu ou a resposta não chegou depois de começar) e `worker_timeout` (watchdog).
 
-Cliente: `src/ui/processing/useChatProcessor.ts`.
+Cliente: `src/ui/processing/useChatProcessor.ts` (watchdog: 20 s até a 1ª mensagem; 180 s sem nenhuma
+mensagem depois disso, reiniciado a cada progresso. As estatísticas não mandam progresso: 1 milhão de
+mensagens leva ~11 s num computador, por isso o prazo de inatividade é longo).
 
 ## Desempenho
 
 `perf.test.ts`: 100 mil mensagens sintéticas (`tests/fixtures/conversa-grande.ts`) pelo pipeline completo
 em < 5 s (melhor de 3). Para QA manual, `npm run gerar:fixture-grande` grava
-`tests/fixtures/conversa-grande.local.txt` (ignorado pelo git).
+`tests/fixtures/conversa-grande.local.txt` (ignorado pelo git). O script grava em modo exclusivo: se o
+arquivo já existir, sai com erro e não altera nada.

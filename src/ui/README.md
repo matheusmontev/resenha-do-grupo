@@ -31,8 +31,17 @@ espaçamentos, movimento, "figurinha": borda grossa + sombra dura). Datas/horas:
 - **U2:** sair de `/estudio` durante o processamento não cancela. O worker continua e, ao voltar, o Estúdio
   mostra o progresso atual (ou o erro). Se terminar com a pessoa no Estúdio, vai para `/relatorio`; se ela
   estiver em outra página, fica onde está e o Estúdio mostra "Sua resenha está pronta".
-- O worker é encerrado (`terminate`) ao cancelar, ao terminar, ao começar outro arquivo e quando o `App`
-  desmonta. Cada processamento tem um `jobId`; mensagens de outro job são descartadas.
+- O worker é encerrado (`terminate`) ao cancelar, ao terminar, ao falhar, ao começar outro arquivo
+  (`processor.start` direto também vale) e quando o `App` desmonta. Cada processamento tem um `jobId`;
+  mensagens de outro job são descartadas.
+- A barra vai até 99% com o progresso do worker; 100% só com o resultado. A legenda segue a etapa real
+  (`stage`, `studio/stageLabels.ts`).
+- Watchdog: sem a 1ª mensagem em 20 s, ou sem nenhuma mensagem por 180 s, vira erro `worker_timeout`
+  (com "Tentar de novo"). Falha do worker antes de responder = `worker_failed`; depois = `worker_interrupted`.
+- Se um arquivo novo falhar, a resenha anterior continua em memória e o Estúdio oferece "Ver a resenha anterior".
+- Avisos da leitura (`result.warnings`) aparecem no topo do `/relatorio`; ficam fora do `Report`.
+- `layout/usePreventFileDrop` (no `App`): soltar um arquivo fora da área de envio não abre o arquivo na aba
+  (o que apagaria tudo da memória); a área de envio continua funcionando.
 - Testes: `<App createWorker={() => new InlineWorker()} />` (ou `ManualWorker`).
 
 ## `Studio`
