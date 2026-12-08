@@ -92,7 +92,8 @@ const MIN_MESSAGES_FOR_REPLY = 5;
 
 /** Proporção do valor sobre o total, relativa à "parte justa" (1 = exatamente a média). */
 const relativeShare = (value: number, total: number, n: number): number =>
-  total > 0 && n > 0 ? (value / total) * n : 0;
+  // Multiplica antes de dividir: 13 × 9 / 90 dá 1,3 exato (13 / 90 × 9 dá 1,2999…).
+  total > 0 && n > 0 ? (value * n) / total : 0;
 
 /** Proporção do valor sobre os concorrentes válidos da disputa (1 = exatamente a média deles). */
 const poolShare = (value: number, pool: ContenderPool): number =>

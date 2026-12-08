@@ -152,7 +152,8 @@ export function buildContext(stats: ChatStats): ChatContext {
   const invalidReplyTargets = new Set<string>();
   for (const r of stats.replyPairs) {
     const count = valid(r.count);
-    if (!Number.isFinite(count)) {
+    // O contrato exige `count` inteiro ≥ 1 em todo par listado: 0 (ou fração) também deixa a soma incompleta.
+    if (!Number.isFinite(count) || count < 1 || !Number.isInteger(count)) {
       invalidReplyTargets.add(r.to);
       continue;
     }

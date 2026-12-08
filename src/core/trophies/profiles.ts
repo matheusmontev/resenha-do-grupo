@@ -10,7 +10,7 @@
  */
 import type { ChatStats, PersonStats, Profile, Trophy } from '../types.ts';
 import { assignArchetypes } from './archetypes.ts';
-import { buildContext } from './context.ts';
+import { buildContext, perMessage } from './context.ts';
 import {
   WEEKDAY_NAMES,
   formatDate,
@@ -57,7 +57,8 @@ export function highlightsOf(p: PersonStats, stats: ChatStats): Profile['highlig
   const laughRate = valid(p.laughRate);
   add(
     'Risadas',
-    valid(p.laughs) > 0 && laughRate > 0 && laughRate <= 1
+    // Mesma guarda do troféu: risadas acima de `messages` é dado impossível (não vira "40%").
+    valid(p.laughs) > 0 && Number.isFinite(perMessage(p, p.laughs)) && laughRate > 0 && laughRate <= 1
       ? `${formatPercent(laughRate)} das mensagens`
       : null,
   );

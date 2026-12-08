@@ -616,3 +616,131 @@ describe('QA dos textos com as entradas do ciclo 3', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Ciclo 4 (orquestrador): rechecagem final do Codex e lacunas G1–G3 do Testador.
+// ---------------------------------------------------------------------------
+
+describe('ciclo 4 — Ímã de Respostas com par de contagem 0', () => {
+  const people = () => [person('Ana'), person('Bia'), person('Caio')];
+  const pairs = (caioToAna: number): ChatStats['replyPairs'] => [
+    { from: 'Caio', to: 'Ana', count: caioToAna },
+    { from: 'Ana', to: 'Bia', count: 7 },
+    { from: 'Ana', to: 'Caio', count: 7 },
+    { from: 'Bia', to: 'Ana', count: 2 },
+  ];
+
+  it('par com count 0 tira o destinatário da disputa (como NaN)', () => {
+    // Ana sai (soma incompleta); Bia e Caio empatam em 7 e, sem mais ninguém, todos empatam: sem troféu.
+    const t = trophy(chatOf(people(), true, pairs(0)), 'ima');
+    expect(t === undefined || (t.winner !== 'Ana' && !t.coWinners.includes('Ana'))).toBe(true);
+    expect(t).toBeUndefined();
+  });
+
+  it('vizinho: com 9 válido, Ana vence com 11', () => {
+    expect(trophy(chatOf(people(), true, pairs(9)), 'ima')).toMatchObject({ winner: 'Ana', value: 11 });
+  });
+});
+
+describe('ciclo 4 — destaque de risadas com contagem impossível', () => {
+  const laughs = (p: PersonStats) =>
+    highlightsOf(p, buildContext(chatOf([p, person('Bia')]))).find((h) => h.label === 'Risadas');
+
+  it('100 risadas em 25 mensagens: sem destaque (não "40%")', () => {
+    expect(laughs(person('Ana', { messages: 25, laughs: 100, laughRate: 0.4 }))).toBeUndefined();
+  });
+
+  it('vizinho: 10 risadas em 25 mensagens mostra 40%', () => {
+    expect(laughs(person('Ana', { messages: 25, laughs: 10, laughRate: 0.4 }))?.value).toBe(
+      '40% das mensagens',
+    );
+  });
+});
+
+describe('ciclo 4 — proporção exata na faixa da frase (1,3×)', () => {
+  const startsOf = (xs: number[]) => chatOf(xs.map((n, i) => person(`P${i}`, { conversationStarts: n })));
+
+  it('[13,10,10,10,10,10,10,9,8]: 13 × 9 / 90 = 1,3 → frase do meio', () => {
+    const stats = startsOf([13, 10, 10, 10, 10, 10, 10, 9, 8]);
+    expect(trophy(stats, 'puxa-assunto')?.phrase).toBe(phraseOf(stats, 'puxa-assunto', 1));
+  });
+
+  it('vizinho: [12,10,10,10,10,10,10,10,8] (1,2×) → frase leve', () => {
+    const stats = startsOf([12, 10, 10, 10, 10, 10, 10, 10, 8]);
+    expect(trophy(stats, 'puxa-assunto')?.phrase).toBe(phraseOf(stats, 'puxa-assunto', 0));
+  });
+});
+
+describe('ciclo 4 — G1: contagem acima de `messages` não ganha troféu', () => {
+  type Setter = (p: PersonStats, n: number) => void;
+  const media =
+    (k: keyof PersonStats['media']): Setter =>
+    (p, n) => {
+      p.media[k] = n;
+    };
+  const field =
+    (
+      k: 'nightMessages' | 'earlyMessages' | 'deleted' | 'edited' | 'questions' | 'longestMonologue',
+    ): Setter =>
+    (p, n) => {
+      p[k] = n;
+    };
+  const cases: [string, Setter][] = [
+    ['locutor', media('audio')],
+    ['figurinha', media('sticker')],
+    ['paparazzi', media('image')],
+    ['gif', media('gif')],
+    ['coruja', field('nightMessages')],
+    ['galo', field('earlyMessages')],
+    ['apagador', field('deleted')],
+    ['editor', field('edited')],
+    ['curioso', field('questions')],
+    ['monologo', field('longestMonologue')],
+  ];
+
+  it.each(cases)('%s: Caio com 30 em 5 mensagens não vence; Ana (10 de 40) vence', (id, set) => {
+    const ana = person('Ana', { messages: 40 });
+    const bia = person('Bia', { messages: 40 });
+    const caio = person('Caio', { messages: 5 });
+    set(ana, 10);
+    set(bia, 9);
+    set(caio, 30);
+    const t = trophy(chatOf([ana, bia, caio]), id);
+    expect(t?.winner).toBe('Ana');
+    expect(t?.value).toBe(10);
+  });
+
+  it('risada: Caio com 999 risadas em 5 mensagens não vence', () => {
+    const t = trophy(
+      chatOf([
+        person('Ana', { messages: 40, laughs: 16, laughRate: 0.4 }),
+        person('Bia', { messages: 40, laughs: 8, laughRate: 0.2 }),
+        person('Caio', { messages: 5, laughs: 999, laughRate: 0.9 }),
+      ]),
+      'risada',
+    );
+    expect(t?.winner).toBe('Ana');
+  });
+});
+
+describe('ciclo 4 — G2: arquétipo não premia contagem acima de `messages`', () => {
+  it('Caio com 30 áudios em 5 mensagens não vira Locutor (microfone)', () => {
+    const stats = chatOf([
+      withMedia('Ana', { audio: 2 }),
+      person('Bia'),
+      withMedia('Caio', { audio: 30 }, { messages: 5 }),
+    ]);
+    expect(archetypesOf(stats)['Caio']).not.toBe('microfone');
+  });
+});
+
+describe('ciclo 4 — G3: quem só fala no fim de semana (100%)', () => {
+  it('Ana com todas as mensagens no sábado/domingo vence com 100%', () => {
+    const stats = chatOf([
+      person('Ana', { messages: 20, byWeekday: [10, 0, 0, 0, 0, 0, 10] }),
+      person('Bia', { messages: 20, byWeekday: [5, 3, 3, 0, 2, 2, 5] }),
+      person('Caio', { messages: 20, byWeekday: [1, 4, 4, 4, 4, 2, 1] }),
+    ]);
+    expect(trophy(stats, 'fim-de-semana')).toMatchObject({ winner: 'Ana', value: 1 });
+  });
+});
