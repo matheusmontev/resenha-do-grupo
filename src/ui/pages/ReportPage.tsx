@@ -2,6 +2,7 @@ import type { Report } from '../../core/types.ts';
 import { useDocumentTitle } from '../layout/useDocumentTitle.ts';
 import { ReportView } from '../report/ReportView.tsx';
 import { Link } from '../router/Link.tsx';
+import { ShareLink } from '../shared-report/ShareLink.tsx';
 import './pages.css';
 
 export interface ReportPageProps {
@@ -60,6 +61,7 @@ export function ReportPage({ report, warnings = [] }: ReportPageProps) {
         </aside>
       )}
       <ReportView report={report} />
+      <ShareLink report={report} />
       <section className="example-cta sticker" aria-labelledby="report-again-title">
         <h2 id="report-again-title">Mais uma rodada?</h2>
         <p>Dá para montar a resenha de outra conversa. Esta aqui some quando a página recarrega.</p>

@@ -62,7 +62,7 @@ describe('roteador e App: casos extras (testador)', () => {
     expect(h1()).toHaveTextContent(title);
   });
 
-  it.each(['/Exemplo', '/exemplo/trio', '/r', '/Relatorio', '/relatorio/x', '/estudio/x'])(
+  it.each(['/Exemplo', '/exemplo/trio', '/r/x', '/R', '/Relatorio', '/relatorio/x', '/estudio/x'])(
     '%s é 404',
     (path) => {
       renderAt(path);
