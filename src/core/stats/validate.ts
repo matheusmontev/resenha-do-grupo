@@ -1,4 +1,5 @@
-import type { MediaCounts, MessageKind, ParsedChat, SystemEventKind } from '../types.ts';
+import type { MediaCounts, MessageKind, ParsedChat } from '../types.ts';
+import { isGroupEvidence } from '../groupEvents.ts';
 
 /** Campo de `MediaCounts` de cada tipo de mensagem de mídia (`null` = texto ou apagada). */
 export const MEDIA_FIELD: Readonly<Record<MessageKind, keyof MediaCounts | null>> = {
@@ -16,17 +17,6 @@ export const MEDIA_FIELD: Readonly<Record<MessageKind, keyof MediaCounts | null>
   view_once: 'other',
   media_other: 'other',
 };
-
-/** Eventos que só existem em grupo (D2: com algum deles, `isGroup` é `true`). */
-const GROUP_EVENTS: ReadonlySet<SystemEventKind> = new Set<SystemEventKind>([
-  'created',
-  'added',
-  'removed',
-  'renamed',
-  'icon_changed',
-  'description_changed',
-  'admin_changed',
-]);
 
 /** Maior |timestamp| que `Date` aceita (±8,64e15 ms). */
 const MAX_DATE_MS = 8.64e15;
@@ -68,7 +58,7 @@ export function validateChat(chat: ParsedChat): void {
     }
   });
   if (!chat.isGroup) {
-    const groupEvent = chat.events.find((e) => GROUP_EVENTS.has(e.kind));
+    const groupEvent = chat.events.find((e) => isGroupEvidence(e));
     if (groupEvent) {
       throw new Error(
         `A conversa foi marcada como conversa a dois, mas tem um evento de grupo (${show(groupEvent.kind)}). ${HINT}`,

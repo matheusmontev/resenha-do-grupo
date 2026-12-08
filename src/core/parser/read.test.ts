@@ -367,3 +367,21 @@ describe('ciclo 4 (orquestrador): eventos com ":" não contam como autores na es
     expect(() => parseChat(text)).not.toThrow();
   });
 });
+
+describe('QA final (T10): mensagem longa não esconde o segundo autor na escolha do .txt', () => {
+  it('_chat.txt com 1.010 linhas de continuação ganha de notas.txt com dois "autores"', async () => {
+    const chat = [
+      '01/02/2026 21:01 - Ana: parte 1',
+      ...Array.from({ length: 1010 }, (_, i) => `continuação ${i}`),
+      '01/02/2026 21:02 - Bia: outra pessoa',
+    ].join('\n');
+    const notes = [
+      '01/02/2026 21:01 - Carlos: <Media omitted>',
+      '01/02/2026 21:02 - Daniela: <Media omitted>',
+    ].join('\n');
+    const file = await zipBlob({ '_chat.txt': chat, 'notas.txt': notes });
+    const { text } = await readExport(file);
+    expect(text).toBe(chat);
+    expect(parseChat(text).participants).toEqual(['Ana', 'Bia']);
+  });
+});

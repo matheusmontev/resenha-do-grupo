@@ -1,11 +1,4 @@
-import type {
-  ExportPlatform,
-  Message,
-  MessageKind,
-  ParsedChat,
-  SystemEvent,
-  SystemEventKind,
-} from '../types.ts';
+import type { ExportPlatform, Message, MessageKind, ParsedChat, SystemEvent } from '../types.ts';
 import {
   classifyContent,
   isCallRecord,
@@ -20,6 +13,7 @@ import { classifySystem, isGroupNotice } from './system.ts';
 import type { SystemMatch } from './system.ts';
 import { cleanName, hasSpecialChars, isBlank, normalizeSpaces, stripBidi, stripLeadingBidi } from './text.ts';
 import { titleFromFileName } from './title.ts';
+import { isGroupEvidence } from '../groupEvents.ts';
 
 /** Opções de `parseChat`. */
 export interface ParseOptions {
@@ -33,17 +27,6 @@ export interface ParseOptions {
   /** Avisos que vieram da leitura do arquivo (`readExport`), colocados no começo de `warnings`. */
   warnings?: readonly string[];
 }
-
-/** Eventos que só acontecem em grupo (D2). */
-const GROUP_EVENTS: ReadonlySet<SystemEventKind> = new Set([
-  'created',
-  'added',
-  'removed',
-  'renamed',
-  'icon_changed',
-  'description_changed',
-  'admin_changed',
-]);
 
 const LRM = 0x200e;
 /** Nome usado quando o contato só tem caracteres invisíveis (item 10 do ciclo 3). */
@@ -566,7 +549,7 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
   const participants = [...counts.keys()].sort(
     (a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0) || collator.compare(a, b),
   );
-  const isGroup = participants.length > 2 || events.some((ev) => GROUP_EVENTS.has(ev.kind));
+  const isGroup = participants.length > 2 || events.some((ev) => isGroupEvidence(ev));
 
   if (unrecognizedBefore > 0) {
     const verb = unrecognizedBefore === 1 ? 'parecia' : 'pareciam';
