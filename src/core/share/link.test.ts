@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkReport } from '../invariants.ts';
+import { parseChat } from '../parser/index.ts';
+import { computeStats } from '../stats/index.ts';
 import { FAVORITE_WORD_LABEL, buildReport } from '../trophies/index.ts';
 import type { Report } from '../types.ts';
 import { reportDupla, reportGrupo } from '../../mocks/index.ts';
@@ -23,6 +25,21 @@ import {
 } from './test-helpers.ts';
 
 const group50 = syntheticGroupReport(50);
+
+/** Relatório só para medir tamanho (incoerente de propósito): `n` pessoas com números pouco compressíveis. */
+function hugeReport(n: number): Report {
+  let seed = 7;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) % 10_000;
+  const base = group50.stats.people[0]!;
+  const people = Array.from({ length: n }, (_, i) => ({
+    ...base,
+    name: `Pessoa ${i} ${rnd()}`,
+    messages: rnd(),
+    byHour: Array.from({ length: 24 }, rnd),
+    byWeekday: Array.from({ length: 7 }, rnd),
+  }));
+  return { ...group50, stats: { ...group50.stats, people, replyPairs: [] } };
+}
 const pair = syntheticPairReport();
 
 /** O que o link deve devolver: mesmas estatísticas sem palavras; troféus iguais; perfis sem "palavra". */
@@ -58,6 +75,14 @@ async function expectLinkError(hash: string, code: LinkError['code']) {
   expect((error as LinkError).code).toBe(code);
   // A mensagem nunca repete o link.
   if (hash.length > 4) expect((error as LinkError).message).not.toContain(hash.slice(0, 20));
+}
+
+async function encodeJson(value: unknown): Promise<string> {
+  const stream = new Blob([JSON.stringify(value)]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  let binary = '';
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return 'v1.' + btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 describe('encodeReport / decodeReport — ida e volta', () => {
@@ -146,7 +171,7 @@ describe('D1 — nada proibido no link', () => {
     expect(JSON.stringify(project(stats))).not.toContain('nao pode ir');
   });
 
-  it('chave de emoji com mais de 3 ZWJ, com letras ou espaço é descartada', async () => {
+  it('só chave canônica inteira do motor entra (≤ 3 ZWJ, sem texto solto)', async () => {
     const zwj4 = ['👨', '👩', '👧', '👦', '👶'].join('‍');
     expect(isSafeEmojiKey('👨‍👩‍👧‍👦')).toBe(true);
     expect(isSafeEmojiKey('🏴󠁧󠁢󠁳󠁣󠁴󠁿')).toBe(true);
@@ -155,6 +180,14 @@ describe('D1 — nada proibido no link', () => {
     expect(isSafeEmojiKey('oi')).toBe(false);
     expect(isSafeEmojiKey('😂 😂')).toBe(false);
     expect(isSafeEmojiKey('')).toBe(false);
+    // Emoji válido cuja base é "letra" (ℹ️, Ⓜ️) entra; dígitos soltos e chaves não canônicas, não.
+    expect(isSafeEmojiKey('ℹ️')).toBe(true);
+    expect(isSafeEmojiKey('Ⓜ️')).toBe(true);
+    expect(isSafeEmojiKey('12345')).toBe(false);
+    expect(isSafeEmojiKey('1')).toBe(false);
+    expect(isSafeEmojiKey('#')).toBe(false);
+    expect(isSafeEmojiKey('😂😂')).toBe(false);
+    expect(isSafeEmojiKey('ℹ')).toBe(false);
 
     const report = structuredClone(pair);
     report.stats.topEmojis = [{ key: zwj4, count: 1 }, ...report.stats.topEmojis].slice(0, 20);
@@ -166,6 +199,21 @@ describe('D1 — nada proibido no link', () => {
   });
 });
 
+describe('emojis reais do motor voltam do link', () => {
+  it('ℹ️ (base classificada como letra) continua no ranking', async () => {
+    const chat = [
+      '01/03/2026 09:00 - Ana Teste: olha isso ℹ️',
+      '01/03/2026 09:01 - Bia Teste: ℹ️ visto',
+      '01/03/2026 09:02 - Ana Teste: 1️⃣ ok',
+    ].join('\n');
+    const report = buildReport(computeStats(parseChat(chat)));
+    expect(report.stats.topEmojis.map((e) => e.key)).toContain('ℹ️');
+    const decoded = await decodeReport(await encodeReport(report));
+    expect(decoded.stats.topEmojis).toEqual(report.stats.topEmojis);
+    expect(decoded.stats.people.map((p) => p.topEmojis)).toEqual(report.stats.people.map((p) => p.topEmojis));
+  });
+});
+
 describe('tamanho', () => {
   it('grupo de 50 pessoas cabe em ~8 000 caracteres', async () => {
     const hash = await encodeReport(group50);
@@ -173,6 +221,16 @@ describe('tamanho', () => {
     console.info(`[link] 50 pessoas: ${hash.length} caracteres`);
     expect(group50.stats.people).toHaveLength(50);
     expect(hash.length).toBeLessThanOrEqual(LONG_LINK_CHARS);
+  });
+
+  it('nunca gera um link que decodeReport recusaria por tamanho', async () => {
+    const huge = hugeReport(2_000);
+    const error = await encodeReport(huge).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(LinkError);
+    expect((error as LinkError).code).toBe('too_large');
+    // Também pelo limite do JSON descompactado.
+    const bigger = await encodeReport(hugeReport(6_000)).catch((e: unknown) => e);
+    expect((bigger as LinkError).code).toBe('too_large');
   });
 });
 
@@ -233,20 +291,28 @@ describe('links ruins geram LinkError', () => {
     await expectLinkError(`#v1.${b64}`, 'too_large');
   });
 
-  it('JSON válido mas fora do esquema ou incoerente', async () => {
-    const encodeJson = async (value: unknown) => {
-      const stream = new Blob([JSON.stringify(value)])
-        .stream()
-        .pipeThrough(new CompressionStream('deflate-raw'));
-      const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-      return (
-        'v1.' +
-        btoa(String.fromCharCode(...bytes))
-          .replace(/\+/g, '-')
-          .replace(/\//g, '_')
-          .replace(/=+$/, '')
-      );
+  it('contagens precisam ser inteiros seguros ≥ 0; métricas fracionárias continuam aceitas', async () => {
+    const good = project(pair.stats);
+    const withEvent = (value: number) => {
+      const bad = structuredClone(good);
+      bad[14][0] = value;
+      return bad;
     };
+    for (const value of [Number.MAX_SAFE_INTEGER + 1, 2 ** 60, 1.25, -1]) {
+      await expectLinkError(await encodeJson(withEvent(value)), 'invalid');
+    }
+    const badCount = structuredClone(good);
+    badCount[5][0]![1] = Number.MAX_SAFE_INTEGER + 1;
+    await expectLinkError(await encodeJson(badCount), 'invalid');
+    const badTs = structuredClone(good);
+    badTs[3][0] = badTs[3][0] + 0.5;
+    await expectLinkError(await encodeJson(badTs), 'invalid');
+    // Frações legítimas (média de palavras, horas de silêncio, minutos de resposta) passam.
+    expect(Number.isInteger(good[12][2])).toBe(false);
+    await expect(decodeReport(await encodeJson(good))).resolves.toBeTruthy();
+  });
+
+  it('JSON válido mas fora do esquema ou incoerente', async () => {
     const good = project(pair.stats);
     await expectLinkError(await encodeJson({ a: 1 }), 'invalid');
     await expectLinkError(await encodeJson([2, ...good.slice(1)]), 'invalid');

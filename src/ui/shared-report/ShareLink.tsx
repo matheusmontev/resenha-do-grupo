@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import { LONG_LINK_CHARS, encodeReport } from '../../core/share/link.ts';
+import { LONG_LINK_CHARS, LinkError, decodeReport, encodeReport } from '../../core/share/link.ts';
 import type { Report } from '../../core/types.ts';
 import './shared.css';
 
@@ -9,7 +9,7 @@ type State =
   | { step: 'working' }
   | { step: 'copied'; url: string }
   | { step: 'manual'; url: string }
-  | { step: 'failed' };
+  | { step: 'failed'; reason: 'too_large' | 'other' };
 
 export interface ShareLinkProps {
   report: Report;
@@ -45,9 +45,15 @@ export function ShareLink({ report }: ShareLinkProps) {
     setState({ step: 'working' });
     let url: string;
     try {
-      url = sharedReportUrl(await encodeReport(report));
-    } catch {
-      setState({ step: 'failed' });
+      const hash = await encodeReport(report);
+      // Confere com o mesmo decodificador da rota `/r`: nunca confirma a cópia de um link que não abriria.
+      await decodeReport(hash);
+      url = sharedReportUrl(hash);
+    } catch (error) {
+      setState({
+        step: 'failed',
+        reason: error instanceof LinkError && error.code === 'too_large' ? 'too_large' : 'other',
+      });
       return;
     }
     if (await copyText(url)) setState({ step: 'copied', url });
@@ -121,7 +127,9 @@ export function ShareLink({ report }: ShareLinkProps) {
 
       {state.step === 'failed' && (
         <p role="alert">
-          Não conseguimos gerar o link neste navegador. Os cards de imagem continuam funcionando.
+          {state.reason === 'too_large'
+            ? 'Esta resenha tem dados demais para caber num link. Mande os cards de imagem no lugar.'
+            : 'Não conseguimos gerar um link que abra esta resenha. Mande os cards de imagem no lugar.'}
         </p>
       )}
 

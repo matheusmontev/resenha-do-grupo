@@ -1,10 +1,27 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App.tsx';
-import { encodeReport } from '../../core/share/link.ts';
+import { decodeReport, encodeReport } from '../../core/share/link.ts';
+import type { Report } from '../../core/types.ts';
 import { FAVORITE_WORD_LABEL } from '../../core/trophies/index.ts';
 import { reportDupla, reportGrupo } from '../../mocks/index.ts';
 import { ReportPage } from '../pages/ReportPage.tsx';
+import { ShareLink } from './ShareLink.tsx';
+
+/** Relatório só para medir tamanho: `n` pessoas com números pouco compressíveis. */
+function hugeReport(n: number): Report {
+  let seed = 7;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) % 10_000;
+  const base = reportGrupo.stats.people[0]!;
+  const people = Array.from({ length: n }, (_, i) => ({
+    ...base,
+    name: `Pessoa ${i} ${rnd()}`,
+    messages: rnd(),
+    byHour: Array.from({ length: 24 }, rnd),
+    byWeekday: Array.from({ length: 7 }, rnd),
+  }));
+  return { ...reportGrupo, stats: { ...reportGrupo.stats, people, replyPairs: [] } };
+}
 
 function renderAt(path: string) {
   window.history.replaceState(null, '', path);
@@ -108,7 +125,7 @@ describe('"Copiar link" no /relatorio', () => {
   it('avisa sobre os nomes antes, copia e o link copiado abre a mesma resenha', async () => {
     const writeText = vi.fn(async (_text: string) => {});
     mockClipboard(writeText);
-    render(<ReportPage report={reportDupla} />);
+    const origin = render(<ReportPage report={reportDupla} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Copiar link' }));
     expect(writeText).not.toHaveBeenCalled();
@@ -128,11 +145,25 @@ describe('"Copiar link" no /relatorio', () => {
     expect(url.hash).toMatch(/^#v1\.[A-Za-z0-9_-]+$/);
     expect(url.search).toBe('');
 
-    // O link abre a resenha.
+    // O conteúdo do link é exatamente o relatório copiado (sem palavras).
+    const decoded = await decodeReport(url.hash);
+    expect(decoded.stats).toEqual({
+      ...reportDupla.stats,
+      topWords: [],
+      people: reportDupla.stats.people.map((p) => ({ ...p, topWords: [] })),
+    });
+
+    // E abre a resenha no app de quem recebe (a página de origem sai da tela antes).
+    origin.unmount();
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
     window.history.replaceState(null, '', `${url.pathname}${url.hash}`);
-    const { unmount } = render(<App />);
-    expect(await screen.findAllByRole('heading', { level: 1, name: /Larissa/ })).not.toHaveLength(0);
-    unmount();
+    render(<App />);
+    await screen.findByText(/Resenha compartilhada por link/);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(h1()).toHaveTextContent(reportDupla.stats.title!);
+    for (const person of reportDupla.stats.people) {
+      expect(screen.getAllByText(person.name, { exact: false }).length).toBeGreaterThan(0);
+    }
   });
 
   it('sem navigator.clipboard mostra o link num campo para copiar à mão', async () => {
@@ -150,6 +181,29 @@ describe('"Copiar link" no /relatorio', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copiar link' }));
     fireEvent.click(screen.getByRole('button', { name: 'Entendi, copiar link' }));
     expect(await screen.findByRole('textbox', { name: 'Link da resenha' })).toBeInTheDocument();
+  });
+
+  it('resenha grande demais para o link: erro claro sugerindo os cards, sem copiar', async () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    mockClipboard(writeText);
+    render(<ShareLink report={hugeReport(2_000)} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Entendi, copiar link' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/dados demais para caber num link.*cards/);
+    expect(writeText).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Link copiado/)).not.toBeInTheDocument();
+  });
+
+  it('relatório que a rota /r recusaria não é copiado', async () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    mockClipboard(writeText);
+    const broken = structuredClone(reportGrupo);
+    broken.stats.totals.messages += 1;
+    render(<ShareLink report={broken} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Entendi, copiar link' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/cards de imagem/);
+    expect(writeText).not.toHaveBeenCalled();
   });
 
   it('sem relatório não há botão', () => {

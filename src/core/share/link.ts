@@ -12,13 +12,14 @@
  *   palavras. Assim o link não leva frase nenhuma, e o destaque "Palavra favorita" (`FAVORITE_WORD_LABEL`)
  *   simplesmente não existe no relatório aberto pelo link.
  *
- * Chaves de emoji: no máximo 3 ZWJ (E7), sem letras nem espaços e curtas; fora disso a chave é descartada
+ * Chaves de emoji: só uma chave canônica inteira do motor (≤ 3 ZWJ, E7) e curta; fora disso a chave é descartada
  * (na ida e na volta). Descartar uma entrada de um top nunca quebra as invariantes (as somas só diminuem).
  *
  * Na volta, o relatório precisa passar em `isReportShape` e em `checkReport`; senão, `LinkError('invalid')`.
  * Funções `async` porque `CompressionStream`/`DecompressionStream` são streams (navegador e Node 22+).
  */
 import { checkReport } from '../invariants.ts';
+import { extractEmojis } from '../stats/emoji.ts';
 import { buildReport } from '../trophies/index.ts';
 import type { ChatStats, Count, MediaCounts, PairStats, PersonStats, Report } from '../types.ts';
 import { isReportShape } from '../../worker/reportShape.ts';
@@ -59,15 +60,17 @@ export class LinkError extends Error {
 // Chaves de emoji
 // ---------------------------------------------------------------------------
 
-const MAX_ZWJ = 3;
 const MAX_EMOJI_KEY_LENGTH = 40;
 
-/** `true` se a chave pode ir para o link: ≤ 3 ZWJ, sem letras/números soltos de texto, sem espaço, curta. */
+/**
+ * `true` se a chave pode ir para o link: é exatamente **uma** chave canônica que o motor reconheceria
+ * (`extractEmojis(key)` devolve `[key]`). Isso já garante ≤ 3 ZWJ (E7), tags só nas 3 bandeiras válidas e
+ * nada de texto solto (letras, dígitos sem tecla, espaços). Também limita o tamanho.
+ */
 export function isSafeEmojiKey(key: string): boolean {
   if (key.length === 0 || key.length > MAX_EMOJI_KEY_LENGTH) return false;
-  if ((key.match(/‍/g) ?? []).length > MAX_ZWJ) return false;
-  // Letras e espaços nunca fazem parte de um emoji (tags de bandeira são `Cf`, não letras).
-  return !/[\p{L}\s]/u.test(key);
+  const found = extractEmojis(key);
+  return found.length === 1 && found[0] === key;
 }
 
 const safeEmojis = (list: readonly Count[]): Count[] => list.filter((c) => isSafeEmojiKey(c.key));
@@ -242,8 +245,19 @@ const arr = (v: unknown, length?: number): unknown[] => {
   for (let i = 0; i < v.length; i++) if (!Object.hasOwn(v, i)) throw new Shape();
   return v;
 };
+/** Contagem: inteiro seguro ≥ 0 (acima de `MAX_SAFE_INTEGER` a conta deixa de ser exata). */
 const num = (v: unknown): number => {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Shape();
+  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new Shape();
+  return v;
+};
+/** Medida fracionária (médias, minutos, horas): finita e ≥ 0. */
+const real = (v: unknown): number => {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw new Shape();
+  return v;
+};
+/** Timestamp (ms): inteiro seguro (pode ser negativo, antes de 1970). */
+const ts = (v: unknown): number => {
+  if (typeof v !== 'number' || !Number.isSafeInteger(v)) throw new Shape();
   return v;
 };
 const str = (v: unknown): string => {
@@ -262,13 +276,13 @@ function readPerson(v: unknown): PersonStats {
   const media = nums(t[20], MEDIA_KEYS.length);
   const messages = num(t[1]);
   const laughs = num(t[8]);
-  const median = t[11] === null ? null : num(t[11]);
+  const median = t[11] === null ? null : real(t[11]);
   return {
     name: str(t[0]),
     messages,
     words: num(t[2]),
     chars: num(t[3]),
-    avgWordsPerMessage: num(t[4]),
+    avgWordsPerMessage: real(t[4]),
     media: Object.fromEntries(MEDIA_KEYS.map((k, i) => [k, media[i]])) as unknown as MediaCounts,
     deleted: num(t[5]),
     edited: num(t[6]),
@@ -284,8 +298,8 @@ function readPerson(v: unknown): PersonStats {
     byHour: nums(t[22], 24),
     byWeekday: nums(t[23], 7),
     activeDays: num(t[12]),
-    firstMessageAt: num(t[13]),
-    lastMessageAt: num(t[14]),
+    firstMessageAt: ts(t[13]),
+    lastMessageAt: ts(t[14]),
     longestStreakDays: num(t[15]),
     longestMessageWords: num(t[16]),
     longestMonologue: num(t[17]),
@@ -300,37 +314,37 @@ function unproject(v: unknown): ChatStats {
   const people = arr(t[5]).map(readPerson);
   const name = (i: unknown): string => {
     const p = people[num(i)];
-    if (!p || !Number.isInteger(i)) throw new Shape();
+    if (!p) throw new Shape();
     return p.name;
   };
-  const range = nums(t[3], 3);
+  const range = arr(t[3], 3);
   const totals = nums(t[4], TOTAL_KEYS.length);
   const busiest = arr(t[10], 2);
   const streak = arr(t[11], 3);
-  const silence = nums(t[12], 3);
+  const silence = arr(t[12], 3);
   const events = nums(t[14], EVENT_KEYS.length);
   let pair: PairStats | undefined;
   if (t[15] !== null) {
     const p = arr(t[15], 6);
-    const byPerson = (list: unknown): Count[] =>
+    const byPerson = (list: unknown, read: (v: unknown) => number = num): Count[] =>
       arr(list).map((item) => {
         const [i, count] = arr(item, 2);
-        return { key: name(i), count: num(count) };
+        return { key: name(i), count: read(count) };
       });
     pair = {
       starts: byPerson(p[0]),
       goodMorning: byPerson(p[1]),
       goodNight: byPerson(p[2]),
       loveWords: byPerson(p[3]),
-      medianReplyMinutes: byPerson(p[4]),
-      longestCallOrSilenceHours: num(p[5]),
+      medianReplyMinutes: byPerson(p[4], real),
+      longestCallOrSilenceHours: real(p[5]),
     };
   }
   if (t[2] !== 0 && t[2] !== 1) throw new Shape();
   const stats: ChatStats = {
     schemaVersion: 1,
     isGroup: t[2] === 1,
-    range: { start: range[0]!, end: range[1]!, days: range[2]! },
+    range: { start: ts(range[0]), end: ts(range[1]), days: num(range[2]) },
     totals: Object.fromEntries(TOTAL_KEYS.map((k, i) => [k, totals[i]])) as unknown as ChatStats['totals'],
     people,
     byMonth: countList(t[6]),
@@ -340,7 +354,7 @@ function unproject(v: unknown): ChatStats {
     topEmojis: safeEmojis(countList(t[9])),
     busiestDay: { date: str(busiest[0]), count: num(busiest[1]) },
     longestStreak: { start: str(streak[0]), end: str(streak[1]), days: num(streak[2]) },
-    longestSilence: { start: silence[0]!, end: silence[1]!, hours: silence[2]! },
+    longestSilence: { start: ts(silence[0]), end: ts(silence[1]), hours: real(silence[2]) },
     replyPairs: arr(t[13]).map((item) => {
       const [from, to, count] = arr(item, 3);
       return { from: name(from), to: name(to), count: num(count) };
@@ -416,15 +430,16 @@ function fromBase64Url(text: string): Uint8Array {
 /**
  * Gera o fragmento (sem `#`) do link de um relatório: `v1.<base64url>`.
  * Só `report.stats` é usado, pela projeção D1; troféus e perfis são recalculados na volta.
+ * Lança `LinkError('too_large')` se o link passaria dos limites que `decodeReport` aceita.
  */
 export async function encodeReport(report: Report): Promise<string> {
-  const json = JSON.stringify(project(report.stats));
-  const compressed = await transform(
-    new TextEncoder().encode(json),
-    new CompressionStream('deflate-raw'),
-    Number.MAX_SAFE_INTEGER,
-  );
-  return PREFIX + toBase64Url(compressed);
+  const json = new TextEncoder().encode(JSON.stringify(project(report.stats)));
+  // Mesmos limites de `decodeReport`: nunca gera um link que a rota `/r` recusaria por tamanho.
+  if (json.byteLength > MAX_JSON_BYTES) throw new LinkError('too_large');
+  const compressed = await transform(json, new CompressionStream('deflate-raw'), Number.MAX_SAFE_INTEGER);
+  const fragment = PREFIX + toBase64Url(compressed);
+  if (fragment.length > MAX_HASH_CHARS) throw new LinkError('too_large');
+  return fragment;
 }
 
 /**
