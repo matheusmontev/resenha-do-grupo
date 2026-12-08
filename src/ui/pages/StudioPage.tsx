@@ -52,7 +52,8 @@ export function StudioPage({ processor, report }: StudioPageProps) {
                 ? 'O arquivo novo não deu certo, mas ela não se perdeu.'
                 : 'Para montar outra, é só entregar um novo arquivo acima.'}
             </p>
-            <Link to="/relatorio" className="btn btn-primary">
+            {/* Abrir a resenha anterior encerra o erro: ao voltar, o Estúdio está pronto para outro arquivo. */}
+            <Link to="/relatorio" className="btn btn-primary" onClick={failed ? reset : undefined}>
               {failed ? 'Ver a resenha anterior' : 'Ver a resenha'}
             </Link>
           </section>

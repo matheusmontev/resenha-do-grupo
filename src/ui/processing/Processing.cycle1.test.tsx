@@ -191,6 +191,11 @@ describe('falhas do worker e do arquivo (achado 5)', () => {
     expect(screen.getByRole('heading', { name: 'A resenha anterior continua aberta' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: 'Ver a resenha anterior' }));
     expect(h1()).toHaveTextContent(reportGrupo.stats.title ?? '');
+    // Voltar ao Estúdio: o erro já foi visto, o envio está pronto para outro arquivo.
+    act(() => navigate('/estudio'));
+    expect(input()).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Sua resenha está pronta' })).toBeInTheDocument();
   });
 });
 
