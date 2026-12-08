@@ -173,7 +173,7 @@ describe('ReportView: casos de borda extras (testador)', () => {
     expect(widthA).toBeCloseTo((3.4 / (1.8 + 3.4)) * 100, 1);
   });
 
-  it('as duas pessoas da dupla nunca responderam: "nunca respondeu" dos dois lados e barra ao meio', () => {
+  it('as duas pessoas da dupla nunca responderam: "nunca respondeu" dos dois lados e barra vazia', () => {
     const r = cloneReport(reportDupla);
     for (const p of r.stats.people) p.medianReplyMinutes = null;
     r.stats.pair!.medianReplyMinutes = [];
@@ -181,7 +181,9 @@ describe('ReportView: casos de borda extras (testador)', () => {
     const row = within(section('frente-a-frente')).getByText('Tempo de resposta').closest('.duel-row')!;
     expect(row).toHaveTextContent('Larissa Prado: nunca respondeu');
     expect(row).toHaveTextContent('Gustavo Nery: nunca respondeu');
-    expect(row.querySelector<HTMLElement>('.duel-bar-a')!.style.width).toBe('50%');
+    // Sem comparação possível, a barra fica vazia (ciclo 3).
+    expect(row.querySelector('.duel-bar-empty')).not.toBeNull();
+    expect(row.querySelector('.duel-bar-a')).toBeNull();
   });
 
   it('empate triplo: "Empate entre A, B e C"', () => {

@@ -43,7 +43,7 @@ export function ActivitySection({ report }: { report: Report }) {
   let peakCell = { d: 0, h: 0, v: 0 };
   heatmap.forEach((row, d) =>
     row.forEach((v, h) => {
-      if (v > peakCell.v) peakCell = { d, h, v };
+      if (Number.isFinite(v) && v > peakCell.v) peakCell = { d, h, v };
     }),
   );
 

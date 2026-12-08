@@ -50,7 +50,13 @@ export function mediaByKind(people: readonly PersonStats[]): MediaCounts {
 
 /** Soma por hora do dia a partir do mapa de calor [7][24]. */
 export function hourTotals(heatmap: readonly (readonly number[])[]): number[] {
-  return Array.from({ length: 24 }, (_, h) => heatmap.reduce((sum, row) => sum + (row[h] ?? 0), 0));
+  return Array.from({ length: 24 }, (_, h) =>
+    heatmap.reduce((sum, row) => {
+      const v = row[h] ?? 0;
+      // U3: valor não finito ou negativo não entra na soma (senão uma célula `NaN` apaga a hora toda).
+      return Number.isFinite(v) && v > 0 ? sum + v : sum;
+    }, 0),
+  );
 }
 
 /** Troféus de uma pessoa (vencedor ou empatado), na ordem de `profile.trophyIds`. IDs desconhecidos são ignorados. */

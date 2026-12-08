@@ -45,10 +45,22 @@ function reportKey(report: Report): number {
   return key;
 }
 
-/** No lugar de uma seção que quebrou: as outras continuam aparecendo. */
+/**
+ * No lugar de uma seção que quebrou: as outras continuam aparecendo. Tem as mesmas âncoras da seção
+ * (`data-section` e o título `secao-<id>` focalizável), então o botão do sumário continua levando até ela.
+ */
 function SectionError({ id }: { id: SectionId }) {
+  const headingId = `secao-${id}`;
   return (
-    <section className="rsec rsec-error" data-section-error={id} role="note" aria-label={SECTION_TITLES[id]}>
+    <section
+      className="rsec rsec-error"
+      data-section={id}
+      data-section-error={id}
+      aria-labelledby={headingId}
+    >
+      <h2 id={headingId} tabIndex={-1} className="rsec-error-title">
+        {SECTION_TITLES[id]}
+      </h2>
       <p>
         Não deu para mostrar <strong>{SECTION_TITLES[id]}</strong> com estes dados. O resto do relatório
         continua aqui embaixo.

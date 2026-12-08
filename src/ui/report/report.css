@@ -913,3 +913,12 @@
 .rsec-error p {
   margin: 0;
 }
+
+.rsec-error-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-lg);
+}
+
+.duel-bar-empty {
+  border-style: dashed;
+}

@@ -2,7 +2,10 @@ import { formatNumber, WEEKDAYS_LONG, WEEKDAYS_SHORT } from '../format.ts';
 import './charts.css';
 
 export interface HeatmapProps {
-  /** Matriz [7][24]: dia da semana (0 = domingo) × hora. Linhas/colunas faltando contam como 0. */
+  /**
+   * Matriz [7][24]: dia da semana (0 = domingo) × hora. Linhas/colunas faltando contam como 0;
+   * valor não finito ou negativo é "sem dado" (célula vazia, "—" na tabela) e fica fora do máximo.
+   */
   grid: number[][];
   /** Resumo para leitores de tela. */
   ariaLabel: string;
@@ -23,10 +26,12 @@ const msgs = (v: number) => `${formatNumber(v)} ${v === 1 ? 'mensagem' : 'mensag
  * qualquer largura. Abaixo, uma tabela dia × hora expansível dá acesso a todos os valores pelo teclado.
  */
 export function Heatmap({ grid, ariaLabel }: HeatmapProps) {
-  const cell = (d: number, h: number) => {
+  /** Valor da célula; `null` = dado inválido (não finito ou negativo), mostrado como "—". */
+  const raw = (d: number, h: number): number | null => {
     const v = grid[d]?.[h] ?? 0;
-    return Number.isFinite(v) && v > 0 ? v : 0;
+    return Number.isFinite(v) && v >= 0 ? v : null;
   };
+  const cell = (d: number, h: number) => raw(d, h) ?? 0;
   let max = 0;
   for (let d = 0; d < 7; d++) for (let h = 0; h < 24; h++) max = Math.max(max, cell(d, h));
 
@@ -62,7 +67,7 @@ export function Heatmap({ grid, ariaLabel }: HeatmapProps) {
                   className={v > 0 ? 'heat-cell' : 'heat-cell heat-cell-empty'}
                   style={v > 0 ? { fillOpacity: 0.12 + 0.88 * intensity } : undefined}
                 >
-                  <title>{`${dayName}, ${h}h: ${msgs(v)}`}</title>
+                  <title>{`${dayName}, ${h}h: ${raw(d, h) === null ? 'sem dado' : msgs(v)}`}</title>
                 </rect>
               );
             }),
@@ -107,7 +112,7 @@ export function Heatmap({ grid, ariaLabel }: HeatmapProps) {
                 <tr key={dayName}>
                   <th scope="row">{dayName}</th>
                   {HOURS.map((h) => (
-                    <td key={h}>{formatNumber(cell(d, h))}</td>
+                    <td key={h}>{formatNumber(raw(d, h) ?? Number.NaN)}</td>
                   ))}
                 </tr>
               ))}

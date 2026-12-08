@@ -15,16 +15,18 @@ interface DuelRow {
 }
 
 /**
- * Fatia da barra que fica com a pessoa A (0 a 1). Sem dado de um lado, o outro fica com tudo;
+ * Fatia da barra que fica com a pessoa A (0 a 1), ou `null` quando não há comparação possível
+ * (os dois lados sem dado, ou um sem dado e o outro com 0): aí a barra fica vazia.
+ * Sem dado de um lado e valor positivo do outro, o outro fica com tudo;
  * em "menos é melhor" (tempo de resposta), quem é mais rápido fica com a fatia maior.
  */
-function leftShare(row: DuelRow): number {
+function leftShare(row: DuelRow): number | null {
   // U3: valor não finito conta como "sem dado" (e aparece como "—").
   const a = row.a !== null && Number.isFinite(row.a) && row.a >= 0 ? row.a : null;
   const b = row.b !== null && Number.isFinite(row.b) && row.b >= 0 ? row.b : null;
-  if (a === null && b === null) return 0.5;
-  if (a === null) return 0;
-  if (b === null) return 1;
+  if (a === null && b === null) return null;
+  if (a === null) return b! > 0 ? 0 : null;
+  if (b === null) return a > 0 ? 1 : null;
   const total = a + b;
   if (total === 0) return 0.5;
   return row.better === 'less' ? b / total : a / total;
@@ -120,10 +122,14 @@ export function PairSection({ report }: { report: Report }) {
                   <span className="sr-only">{text(a.name, row.a)}</span>
                   <span aria-hidden="true">{row.a === null ? '—' : row.format(row.a)}</span>
                 </span>
-                <span className="duel-bar" aria-hidden="true">
-                  <span className="duel-bar-a" style={{ width: `${shareA * 100}%`, background: colorA }} />
-                  <span className="duel-bar-b" style={{ background: colorB }} />
-                </span>
+                {shareA === null ? (
+                  <span className="duel-bar duel-bar-empty" aria-hidden="true" />
+                ) : (
+                  <span className="duel-bar" aria-hidden="true">
+                    <span className="duel-bar-a" style={{ width: `${shareA * 100}%`, background: colorA }} />
+                    <span className="duel-bar-b" style={{ background: colorB }} />
+                  </span>
+                )}
                 <span className="duel-value duel-value-b">
                   <span className="sr-only">{text(b.name, row.b)}</span>
                   <span aria-hidden="true">{row.b === null ? '—' : row.format(row.b)}</span>

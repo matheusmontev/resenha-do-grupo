@@ -5,7 +5,9 @@ import { reportDupla, reportGrupo } from '../../mocks/index.ts';
 import { cloneReport } from '../testing/reports.ts';
 import { ReportView } from './ReportView.tsx';
 
-const section = (id: string) => document.querySelector<HTMLElement>(`[data-section="${id}"]`);
+// Seção que renderizou de verdade (o aviso de erro também tem `data-section`, para o sumário: ciclo 3).
+const section = (id: string) =>
+  document.querySelector<HTMLElement>(`[data-section="${id}"]:not([data-section-error])`);
 const widths = (root: Element, selector: string) =>
   [...root.querySelectorAll<HTMLElement>(selector)].map((el) => el.style.width);
 
