@@ -103,13 +103,12 @@ describe('App', () => {
     expect(h1()).toHaveTextContent('Essa página saiu do grupo');
   });
 
-  it('Estúdio (stub desta etapa): arquivo válido mostra aviso e link para o exemplo', () => {
+  it('Estúdio sem Web Worker no navegador: arquivo válido mostra erro claro, sem travar', () => {
     renderAt('/estudio');
     const file = new File(['12/03/2026 10:00 - Ana: oi'], 'conversa.txt', { type: 'text/plain' });
     fireEvent.change(screen.getByLabelText('Escolher o arquivo da conversa'), { target: { files: [file] } });
-    expect(screen.getByRole('heading', { name: 'Arquivo recebido' })).toBeInTheDocument();
-    expect(screen.getByText('conversa.txt')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('link', { name: 'Ver o exemplo' }));
-    expect(window.location.pathname).toBe('/exemplo');
+    expect(screen.getByRole('alert')).toHaveTextContent('O navegador não conseguiu começar a leitura');
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
+    expect(screen.getByLabelText('Escolher o arquivo da conversa')).toBeInTheDocument();
   });
 });

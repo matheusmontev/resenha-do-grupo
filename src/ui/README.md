@@ -11,13 +11,29 @@ espaçamentos, movimento, "figurinha": borda grossa + sombra dura). Datas/horas:
   O `#` nunca escolhe rota; links internos de seção não mexem no `#` (em `/r#…` ele guarda o relatório).
 - `layout/` — `AppShell` (pular para o conteúdo, cabeçalho, `<main>`, rodapé; foco e rolagem ao trocar de página)
   e `useDocumentTitle`.
-- `pages/` — `HomePage`, `StudioPage` (stub do processamento), `ExamplePage` (`/exemplo`, `/exemplo/dupla`),
-  `NotFoundPage`. As páginas da T9 (privacidade, termos, FAQ) entram aqui.
+- `pages/` — `HomePage`, `StudioPage` (Estúdio ligado ao worker), `ReportPage` (`/relatorio`, relatório real
+  em memória), `ExamplePage` (`/exemplo`, `/exemplo/dupla`), `NotFoundPage`. As páginas da T9 (privacidade, termos, FAQ) entram aqui.
 - `studio/` — `Studio` (componente controlado), `Dropzone`, `ExportGuide`, `validateFile.ts`.
 - `report/` — `ReportView({ report })` e as seções independentes em `report/sections/`
   (cada uma recebe só `{ report }`). Ordem/visibilidade das seções: `visibleSections()` em `report/helpers.ts`.
 - `charts/` — `ColumnChart` (colunas) e `Heatmap` (7 × 24), SVG próprio com `role="img"` + `aria-label`.
-- `testing/` — variações dos mocks para testes (sem palavras, grupo de 50 pessoas…). Só para testes.
+- `processing/` — `useChatProcessor` (cliente do Web Worker: progresso, cancelar, descartar mensagens
+  antigas) e `createChatWorker` (o worker real). O hook mora no `App`, acima das rotas (U2, ver abaixo).
+- `testing/` — variações dos mocks para testes (sem palavras, grupo de 50 pessoas…) e workers falsos
+  (`InlineWorker` roda o pipeline real na mesma thread; `ManualWorker` responde o que o teste mandar).
+  Só para testes.
+
+## Processamento e U2
+
+- O `App` guarda o `Report` real num estado (só em memória; nada vai para `localStorage`) e o processador
+  (`useChatProcessor`). `/relatorio` mostra o `report`; sem relatório (recarregou, abriu direto) mostra um
+  aviso com link para o Estúdio.
+- **U2:** sair de `/estudio` durante o processamento não cancela. O worker continua e, ao voltar, o Estúdio
+  mostra o progresso atual (ou o erro). Se terminar com a pessoa no Estúdio, vai para `/relatorio`; se ela
+  estiver em outra página, fica onde está e o Estúdio mostra "Sua resenha está pronta".
+- O worker é encerrado (`terminate`) ao cancelar, ao terminar, ao começar outro arquivo e quando o `App`
+  desmonta. Cada processamento tem um `jobId`; mensagens de outro job são descartadas.
+- Testes: `<App createWorker={() => new InlineWorker()} />` (ou `ManualWorker`).
 
 ## `Studio`
 
