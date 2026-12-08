@@ -25,8 +25,15 @@ import { STOPWORDS } from './stopwords.ts';
 /** Pontuação que não termina um link (fica para a frase). */
 const URL_TAIL = `[^\\s.,;:!?)\\]}>"'\\u{201d}\\u{2019}\\u{2026}]`;
 const URL = `(?:https?:\\/\\/|www\\.)(?:\\S*${URL_TAIL})?`;
-const EMAIL = '[\\p{L}\\p{N}._%+-]+@[\\p{L}\\p{N}-]+(?:\\.[\\p{L}\\p{N}-]+)+';
-const MENTION = '@\\u{2068}[^\\u{2069}\\n]*\\u{2069}?|@[\\p{L}\\p{N}_.+-]+';
+/**
+ * E-mail. Tudo limitado (parte local ≤ 64, rótulos ≤ 63, ≤ 8 rótulos) e só tentado quando há `@` a até
+ * 64 caracteres sem espaço: sem isso, um texto longo como "a.a.a.a…" sem `@` faria a busca voltar ao fim
+ * do texto a cada posição (tempo quadrático / ReDoS).
+ */
+const EMAIL =
+  '(?=[^\\s@]{1,64}@)[\\p{L}\\p{N}._%+-]{1,64}@[\\p{L}\\p{N}-]{1,63}(?:\\.[\\p{L}\\p{N}-]{1,63}){1,8}';
+/** Menção; o nome entre isoladores é limitado a 100 caracteres (evita tempo quadrático com "@" + isolador repetido). */
+const MENTION = '@\\u{2068}[^\\u{2069}\\n]{0,100}\\u{2069}?|@[\\p{L}\\p{N}_.+-]+';
 /** Tecla (dígito + `U+20E3`): é emoji, não palavra. */
 const KEYCAP = '[#*0-9]\\u{fe0f}?\\u{20e3}';
 /** Dígito que não é o início de uma tecla. */

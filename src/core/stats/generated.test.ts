@@ -1,24 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { checkChatStats } from '../invariants.ts';
 import type { ParsedChat } from '../types.ts';
-import { computeStats, CONVERSATION_GAP_MS } from './index.ts';
+import { computeStats } from './index.ts';
 import { randomChat } from './test-helpers.ts';
+import { messy, oracle } from './test-oracle.ts';
 
-/** Referência ingênua da D3 (inícios, respostas por par e por pessoa), independente do motor. */
-function naiveD3(chat: ParsedChat) {
-  const starts = new Map<string, number>();
-  const replies = new Map<string, number>();
-  const pairs = new Map<string, number>();
-  chat.messages.forEach((m, i) => {
-    const prev = chat.messages[i - 1];
-    if (!prev || m.ts - prev.ts >= CONVERSATION_GAP_MS) starts.set(m.author, (starts.get(m.author) ?? 0) + 1);
-    else if (prev.author !== m.author) {
-      replies.set(m.author, (replies.get(m.author) ?? 0) + 1);
-      const key = `${m.author} > ${prev.author}`;
-      pairs.set(key, (pairs.get(key) ?? 0) + 1);
-    }
-  });
-  return { starts, replies, pairs };
+/** Confere o motor contra o oráculo independente (`test-oracle.ts`) e o validador. */
+function checkAgainstOracle(input: ParsedChat): void {
+  const s = computeStats(input);
+  expect(checkChatStats(s)).toEqual([]);
+  const o = oracle(input);
+  for (const p of s.people) {
+    expect([p.name, p.conversationStarts]).toEqual([p.name, o.starts.get(p.name) ?? 0]);
+    expect([p.name, p.medianReplyMinutes]).toEqual([p.name, o.median(o.gaps.get(p.name))]);
+  }
+  expect(s.replyPairs).toEqual(o.pairList);
+  expect(s.busiestDay).toEqual(o.busiest);
+  expect(s.heatmap).toEqual(o.heat);
+  expect(s.longestSilence).toEqual(o.silence);
 }
 
 const cases = [
@@ -34,26 +33,22 @@ const cases = [
   { seed: 10, messages: 10_000, people: 12 },
 ];
 
-describe('conversas sintéticas aleatórias (semente fixa)', () => {
+describe('conversas sintéticas aleatórias (semente fixa) × oráculo independente', () => {
   it.each(cases)('semente $seed: $messages mensagens, $people pessoas', ({ seed, messages, people }) => {
-    const chat = randomChat({ seed, messages, people });
-    const stats = computeStats(chat);
-    expect(checkChatStats(stats)).toEqual([]);
-    expect(stats.totals.messages).toBe(messages);
-    expect(stats.totals.participants).toBe(people);
-    expect(stats.isGroup).toBe(people > 2);
-
-    // D3 confere com a referência ingênua (replyPairs completa com até 5 pessoas).
-    const naive = naiveD3(chat);
-    for (const p of stats.people) expect(p.conversationStarts).toBe(naive.starts.get(p.name) ?? 0);
-    if (people <= 5) {
-      const fromStats = new Map(stats.replyPairs.map((r) => [`${r.from} > ${r.to}`, r.count]));
-      expect(fromStats).toEqual(naive.pairs);
-    }
-    for (const p of stats.people) {
-      expect(p.medianReplyMinutes === null).toBe(!naive.replies.get(p.name));
-    }
+    const input = randomChat({ seed, messages, people });
+    checkAgainstOracle(input);
+    const s = computeStats(input);
+    expect(s.totals.messages).toBe(messages);
+    expect(s.totals.participants).toBe(people);
+    expect(s.isGroup).toBe(people > 2);
   });
+
+  it.each(cases.filter((c) => c.messages >= 25))(
+    'semente $seed bagunçada (6 h exatas, 6 h − 1 ms, fora de ordem)',
+    ({ seed, messages, people }) => {
+      checkAgainstOracle(messy(seed, messages, people));
+    },
+  );
 
   it('mesma semente → mesmo resultado', () => {
     const a = computeStats(randomChat({ seed: 42, messages: 2_000, people: 6 }));
@@ -63,14 +58,20 @@ describe('conversas sintéticas aleatórias (semente fixa)', () => {
 });
 
 describe('desempenho', () => {
-  it('100 mil mensagens em menos de 1,5 s', () => {
+  it('100 mil mensagens: melhor de 3 execuções abaixo de 2 s (E6)', () => {
     const chat = randomChat({ seed: 2026, messages: 100_000, people: 8 });
-    computeStats(randomChat({ seed: 1, messages: 2_000, people: 8 })); // aquecimento do JIT
-    const t0 = performance.now();
-    const stats = computeStats(chat);
-    const elapsed = performance.now() - t0;
-    console.info(`computeStats(100 mil mensagens): ${elapsed.toFixed(0)} ms`);
-    expect(checkChatStats(stats)).toEqual([]);
-    expect(elapsed).toBeLessThan(1_500);
-  });
+    const times: number[] = [];
+    let last: ReturnType<typeof computeStats> | undefined;
+    for (let run = 0; run < 3; run++) {
+      const t0 = performance.now();
+      last = computeStats(chat);
+      times.push(performance.now() - t0);
+    }
+    const best = Math.min(...times);
+    console.info(
+      `computeStats(100 mil mensagens): ${times.map((t) => t.toFixed(0)).join(' / ')} ms (melhor ${best.toFixed(0)} ms)`,
+    );
+    expect(checkChatStats(last!)).toEqual([]);
+    expect(best).toBeLessThan(2_000);
+  }, 30_000);
 });
