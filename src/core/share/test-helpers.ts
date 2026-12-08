@@ -90,6 +90,7 @@ export async function rawLinkJson(fragment: string): Promise<string> {
     .replace(/_/g, '/');
   const binary = atob(body + '='.repeat((4 - (body.length % 4)) % 4));
   const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  // Os 4 primeiros bytes são o CRC32 do JSON.
+  const stream = new Blob([bytes.subarray(4)]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
   return new Response(stream).text();
 }

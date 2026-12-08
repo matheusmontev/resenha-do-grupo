@@ -1,7 +1,13 @@
 /**
  * Link compartilhável (Tarefa 8): o relatório vai compactado no fragmento `#` de `/r#…`.
  *
- * Formato do fragmento: `v1.<base64url(deflate-raw(JSON))>`. O `#` nunca vai ao servidor.
+ * Formato do fragmento: `v1.<base64url(CRC32(D) em 4 bytes big-endian + D)>`, com D = deflate-raw(JSON).
+ * O CRC cobre os bytes compactados: até bits de sobra no fim do DEFLATE (que não mudam o JSON) contam.
+ * O `#` nunca vai ao servidor.
+ *
+ * **Integridade, não autenticidade:** o CRC32 só detecta link corrompido (caractere trocado, cortado, colado
+ * pela metade). Não é assinatura: quem quiser pode montar um link válido com outros números. Por isso a volta
+ * ainda valida forma, limites e invariantes, e nada do link é tratado como confiável além disso.
  *
  * **D1 — projeção com lista EXPLÍCITA de campos permitidos.** O JSON não é o `ChatStats`: é uma tupla
  * posicional montada campo a campo por `project` (abaixo). Só entram números, nomes, chaves de emoji,
@@ -32,6 +38,14 @@ const PREFIX = `v${LINK_VERSION}.`;
 export const MAX_HASH_CHARS = 64_000;
 /** Maior JSON descompactado aceito (bytes): barra "bombas" de compressão. */
 export const MAX_JSON_BYTES = 1_000_000;
+/** Limites das listas, iguais aos do contrato (`types.ts`) — conferidos antes de expandir. */
+const MAX_REPLY_PAIRS = 20;
+const MAX_CHAT_EMOJIS = 20;
+const MAX_PERSON_EMOJIS = 5;
+/** Teto de pessoas no link (bem acima de um grupo do WhatsApp, que tem no máximo ~1 024 membros). */
+const MAX_PEOPLE = 2_000;
+/** Período máximo (100 anos): limita os laços por dia/mês das invariantes. */
+const MAX_RANGE_DAYS = 36_525;
 /** Tamanho a partir do qual o link fica longo demais para alguns apps (a UI avisa e sugere os cards). */
 export const LONG_LINK_CHARS = 8_000;
 
@@ -242,6 +256,14 @@ export function project(stats: ChatStats): Projection {
 class Shape extends Error {}
 const arr = (v: unknown, length?: number): unknown[] => {
   if (!Array.isArray(v) || (length !== undefined && v.length !== length)) throw new Shape();
+  return dense(v);
+};
+/** Lista com no máximo `max` itens; o tamanho é conferido ANTES de olhar (ou expandir) qualquer item. */
+const upTo = (v: unknown, max: number): unknown[] => {
+  if (!Array.isArray(v) || v.length > max) throw new Shape();
+  return dense(v);
+};
+const dense = (v: unknown[]): unknown[] => {
   for (let i = 0; i < v.length; i++) if (!Object.hasOwn(v, i)) throw new Shape();
   return v;
 };
@@ -265,8 +287,8 @@ const str = (v: unknown): string => {
   return v;
 };
 const nums = (v: unknown, length?: number): number[] => arr(v, length).map(num);
-const countList = (v: unknown): Count[] =>
-  arr(v).map((item) => {
+const countList = (v: unknown, max: number): Count[] =>
+  upTo(v, max).map((item) => {
     const [key, count] = arr(item, 2);
     return { key: str(key), count: num(count) };
   });
@@ -291,7 +313,7 @@ function readPerson(v: unknown): PersonStats {
     // Derivado: recalculado igual ao motor, para não depender de casas decimais no link.
     laughRate: messages ? laughs / messages : 0,
     emojis: num(t[9]),
-    topEmojis: safeEmojis(countList(t[21])),
+    topEmojis: safeEmojis(countList(t[21], MAX_PERSON_EMOJIS)),
     topWords: [],
     conversationStarts: num(t[10]),
     medianReplyMinutes: median,
@@ -311,13 +333,16 @@ function readPerson(v: unknown): PersonStats {
 /** Projeção decodificada → `ChatStats` (com `topWords: []` em todo lugar). Lança `Shape` se a forma falhar. */
 function unproject(v: unknown): ChatStats {
   const t = arr(v, 16);
-  const people = arr(t[5]).map(readPerson);
+  // Limites conferidos antes de expandir índices em nomes (cada nome volta inteiro nas invariantes).
+  const people = upTo(t[5], MAX_PEOPLE).map(readPerson);
   const name = (i: unknown): string => {
     const p = people[num(i)];
     if (!p) throw new Shape();
     return p.name;
   };
   const range = arr(t[3], 3);
+  const days = num(range[2]);
+  if (days > MAX_RANGE_DAYS || ts(range[1]) - ts(range[0]) > MAX_RANGE_DAYS * 86_400_000) throw new Shape();
   const totals = nums(t[4], TOTAL_KEYS.length);
   const busiest = arr(t[10], 2);
   const streak = arr(t[11], 3);
@@ -327,7 +352,7 @@ function unproject(v: unknown): ChatStats {
   if (t[15] !== null) {
     const p = arr(t[15], 6);
     const byPerson = (list: unknown, read: (v: unknown) => number = num): Count[] =>
-      arr(list).map((item) => {
+      upTo(list, people.length).map((item) => {
         const [i, count] = arr(item, 2);
         return { key: name(i), count: read(count) };
       });
@@ -344,18 +369,18 @@ function unproject(v: unknown): ChatStats {
   const stats: ChatStats = {
     schemaVersion: 1,
     isGroup: t[2] === 1,
-    range: { start: ts(range[0]), end: ts(range[1]), days: num(range[2]) },
+    range: { start: ts(range[0]), end: ts(range[1]), days },
     totals: Object.fromEntries(TOTAL_KEYS.map((k, i) => [k, totals[i]])) as unknown as ChatStats['totals'],
     people,
-    byMonth: countList(t[6]),
+    byMonth: countList(t[6], MAX_RANGE_DAYS / 28 + 2),
     byWeekday: nums(t[7], 7),
     heatmap: arr(t[8], 7).map((row) => nums(row, 24)),
     topWords: [],
-    topEmojis: safeEmojis(countList(t[9])),
+    topEmojis: safeEmojis(countList(t[9], MAX_CHAT_EMOJIS)),
     busiestDay: { date: str(busiest[0]), count: num(busiest[1]) },
     longestStreak: { start: str(streak[0]), end: str(streak[1]), days: num(streak[2]) },
     longestSilence: { start: ts(silence[0]), end: ts(silence[1]), hours: real(silence[2]) },
-    replyPairs: arr(t[13]).map((item) => {
+    replyPairs: upTo(t[13], MAX_REPLY_PAIRS).map((item) => {
       const [from, to, count] = arr(item, 3);
       return { from: name(from), to: name(to), count: num(count) };
     }),
@@ -405,6 +430,25 @@ async function transform(
   return readLimited(stream.readable, limit);
 }
 
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+/** CRC-32 (IEEE). Detecta corrupção acidental; **não** é assinatura nem protege contra quem forja o link. */
+export function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) crc = CRC_TABLE[(crc ^ byte) & 0xff]! ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+const CRC_BYTES = 4;
+
 function toBase64Url(bytes: Uint8Array): string {
   let binary = '';
   const CHUNK = 0x8000;
@@ -420,6 +464,8 @@ function fromBase64Url(text: string): Uint8Array {
   const binary = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
   const out = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  // Forma canônica: bits de sobra no último caractere também contam como corrupção.
+  if (toBase64Url(out) !== text) throw new LinkError('corrupted');
   return out;
 }
 
@@ -437,7 +483,10 @@ export async function encodeReport(report: Report): Promise<string> {
   // Mesmos limites de `decodeReport`: nunca gera um link que a rota `/r` recusaria por tamanho.
   if (json.byteLength > MAX_JSON_BYTES) throw new LinkError('too_large');
   const compressed = await transform(json, new CompressionStream('deflate-raw'), Number.MAX_SAFE_INTEGER);
-  const fragment = PREFIX + toBase64Url(compressed);
+  const payload = new Uint8Array(CRC_BYTES + compressed.byteLength);
+  new DataView(payload.buffer).setUint32(0, crc32(compressed));
+  payload.set(compressed, CRC_BYTES);
+  const fragment = PREFIX + toBase64Url(payload);
   if (fragment.length > MAX_HASH_CHARS) throw new LinkError('too_large');
   return fragment;
 }
@@ -457,7 +506,13 @@ export async function decodeReport(hash: string): Promise<Report> {
   let parsed: unknown;
   try {
     const bytes = fromBase64Url(match[2]!);
-    const json = await transform(bytes, new DecompressionStream('deflate-raw'), MAX_JSON_BYTES);
+    if (bytes.byteLength <= CRC_BYTES) throw new LinkError('corrupted');
+    const compressed = bytes.subarray(CRC_BYTES);
+    // Confere antes de descompactar: link corrompido nem chega ao DEFLATE.
+    if (crc32(compressed) !== new DataView(bytes.buffer, bytes.byteOffset).getUint32(0)) {
+      throw new LinkError('corrupted');
+    }
+    const json = await transform(compressed, new DecompressionStream('deflate-raw'), MAX_JSON_BYTES);
     parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(json));
   } catch (cause) {
     if (cause instanceof LinkError) throw cause;

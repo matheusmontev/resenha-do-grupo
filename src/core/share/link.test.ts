@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { checkReport } from '../invariants.ts';
 import { parseChat } from '../parser/index.ts';
 import { computeStats } from '../stats/index.ts';
@@ -13,6 +13,7 @@ import {
   MAX_HASH_CHARS,
   decodeReport,
   encodeReport,
+  crc32,
   isSafeEmojiKey,
   project,
 } from './link.ts';
@@ -77,13 +78,19 @@ async function expectLinkError(hash: string, code: LinkError['code']) {
   if (hash.length > 4) expect((error as LinkError).message).not.toContain(hash.slice(0, 20));
 }
 
-async function encodeJson(value: unknown): Promise<string> {
-  const stream = new Blob([JSON.stringify(value)]).stream().pipeThrough(new CompressionStream('deflate-raw'));
-  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+/** Monta um fragmento `v1` (CRC32 + deflate-raw) com um texto qualquer, como faria um link forjado. */
+async function encodeRaw(text: string): Promise<string> {
+  const json = new TextEncoder().encode(text);
+  const stream = new Blob([json]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  const compressed = new Uint8Array(await new Response(stream).arrayBuffer());
+  const bytes = new Uint8Array(4 + compressed.byteLength);
+  new DataView(bytes.buffer).setUint32(0, crc32(compressed));
+  bytes.set(compressed, 4);
   let binary = '';
   for (const b of bytes) binary += String.fromCharCode(b);
   return 'v1.' + btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
+const encodeJson = (value: unknown) => encodeRaw(JSON.stringify(value));
 
 describe('encodeReport / decodeReport — ida e volta', () => {
   it.each([
@@ -280,15 +287,63 @@ describe('links ruins geram LinkError', () => {
   });
 
   it('bomba de compressão (JSON enorme) é recusada sem descompactar tudo', async () => {
-    const huge = new TextEncoder().encode(`[1,"${' '.repeat(5_000_000)}"]`);
-    const stream = new Blob([huge]).stream().pipeThrough(new CompressionStream('deflate-raw'));
-    const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-    const b64 = btoa(String.fromCharCode(...bytes))
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/, '');
-    expect(b64.length).toBeLessThan(MAX_HASH_CHARS);
-    await expectLinkError(`#v1.${b64}`, 'too_large');
+    const hash = await encodeRaw(`[1,"${' '.repeat(5_000_000)}"]`);
+    expect(hash.length).toBeLessThan(MAX_HASH_CHARS);
+    await expectLinkError(`#${hash}`, 'too_large');
+  });
+
+  it('CRC32: qualquer caractere trocado no link vira erro de corrompido (não abre resenha alterada)', async () => {
+    const chat = [
+      '01/03/2026 09:00 - Ana Teste criou o grupo "Grupo Sintetico"',
+      '01/03/2026 09:01 - Bia Teste entrou usando o link de convite deste grupo',
+      '01/03/2026 09:02 - Ana Teste: ola',
+      '01/03/2026 09:03 - Bia Teste: tudo bem?',
+    ].join('\n');
+    const report = buildReport(computeStats(parseChat(chat)));
+    const hash = await encodeReport(report);
+    await expect(decodeReport(hash)).resolves.toBeTruthy();
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    let mutations = 0;
+    for (let i = 3; i < hash.length; i++) {
+      for (const delta of [1, 17, 40]) {
+        const ch = alphabet[(alphabet.indexOf(hash[i]!) + delta) % alphabet.length]!;
+        const bad = hash.slice(0, i) + ch + hash.slice(i + 1);
+        const error = await decodeReport(bad).catch((e: unknown) => e);
+        expect(error, `posição ${i} → ${ch}`).toBeInstanceOf(LinkError);
+        expect((error as LinkError).code).toBe('corrupted');
+        mutations++;
+      }
+    }
+    expect(mutations).toBeGreaterThan(300);
+  });
+
+  it('CRC32 confere com o valor de referência', () => {
+    expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926);
+    expect(crc32(new Uint8Array())).toBe(0);
+  });
+
+  it('listas acima do limite são recusadas antes de expandir os nomes', async () => {
+    const good = project(reportGrupo.stats);
+    const stringify = vi.spyOn(JSON, 'stringify');
+    try {
+      const tooManyPairs = structuredClone(good);
+      tooManyPairs[13] = Array.from({ length: 21 }, () => good[13][0]!);
+      const tooManyEmojis = structuredClone(good);
+      tooManyEmojis[9] = Array.from({ length: 21 }, (_, i) => [`${i}`, 1]);
+      const tooManyPersonEmojis = structuredClone(good);
+      tooManyPersonEmojis[5][0]![21] = Array.from({ length: 6 }, () => ['😂', 1]);
+      const hugeRange = structuredClone(good);
+      hugeRange[3] = [0, 8e15, 92_592_593];
+      const hashes = await Promise.all(
+        [tooManyPairs, tooManyEmojis, tooManyPersonEmojis, hugeRange].map(encodeJson),
+      );
+      stringify.mockClear();
+      for (const hash of hashes) await expectLinkError(hash, 'invalid');
+      // Nada foi serializado: a recusa veio antes de montar o relatório (e das invariantes).
+      expect(stringify).not.toHaveBeenCalled();
+    } finally {
+      stringify.mockRestore();
+    }
   });
 
   it('contagens precisam ser inteiros seguros ≥ 0; métricas fracionárias continuam aceitas', async () => {
