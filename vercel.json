@@ -9,6 +9,7 @@
     { "source": "/relatorio", "destination": "/index.html" },
     { "source": "/exemplo", "destination": "/index.html" },
     { "source": "/exemplo/dupla", "destination": "/index.html" },
+    { "source": "/r", "destination": "/index.html" },
     { "source": "/privacidade", "destination": "/index.html" },
     { "source": "/termos", "destination": "/index.html" },
     { "source": "/faq", "destination": "/index.html" }

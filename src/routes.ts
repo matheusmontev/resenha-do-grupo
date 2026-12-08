@@ -11,6 +11,7 @@ export const ROUTE_PATHS = [
   '/relatorio',
   '/exemplo',
   '/exemplo/dupla',
+  '/r',
   '/privacidade',
   '/termos',
   '/faq',

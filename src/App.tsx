@@ -12,6 +12,7 @@ import { PrivacyPage } from './ui/pages/PrivacyPage.tsx';
 import { ReportPage } from './ui/pages/ReportPage.tsx';
 import { StudioPage } from './ui/pages/StudioPage.tsx';
 import { TermsPage } from './ui/pages/TermsPage.tsx';
+import { SharedReportPage } from './ui/shared-report/SharedReportPage.tsx';
 import { usePreventFileDrop } from './ui/layout/usePreventFileDrop.ts';
 import {
   useChatProcessor,
@@ -32,10 +33,9 @@ import { matchRoute, navigate, normalizePath, useLocation } from './ui/router/ro
  *
  * Como acrescentar rotas (próximas tarefas):
  * - T7 (story/cards): use o `report` do `App` (passe como prop, como no `ReportPage`).
- * - T8 `/r`: `'/r': () => <SharedReportPage />`; dentro dela, `useLocation().hash` traz o fragmento
- *   (`#…`) para `decodeReport` e o resultado vai para `<ReportView report={…} />` (sem palavras, D1).
- *   O link é gerado a partir do `report` em memória (ex.: botão no `ReportPage`).
- * - Páginas institucionais (T9): `/privacidade`, `/termos`, `/faq`.
+ * - `/r#…` (T8): `SharedReportPage` recebe o `#` e o entrega a `decodeReport` (sem palavras, D1). O link é
+ *   gerado a partir do `report` em memória pelo botão "Copiar link" do `ReportPage` (`ShareLink`).
+ * - T9 `/privacidade`, `/termos`, `/faq`: uma entrada para cada página em `src/ui/pages/`.
  * - Os caminhos vêm de `src/routes.ts` (fonte única, também usada pelo teste do `vercel.json`): uma rota nova
  *   entra lá primeiro; o tipo `RoutePath` faz o TypeScript recusar esta tabela se faltar ou sobrar caminho.
  */
@@ -43,6 +43,7 @@ function routes(ctx: {
   processor: ReturnType<typeof useChatProcessor>;
   report: Report | null;
   warnings: readonly string[];
+  hash: string;
 }): Record<RoutePath, () => ReactNode> {
   return {
     '/': () => <HomePage />,
@@ -53,6 +54,8 @@ function routes(ctx: {
     '/privacidade': () => <PrivacyPage />,
     '/termos': () => <TermsPage />,
     '/faq': () => <FaqPage />,
+    // Resenha recebida por link: o relatório vem do `#` (nunca vai ao servidor), sem processar arquivo.
+    '/r': () => <SharedReportPage hash={ctx.hash} />,
   };
 }
 
@@ -62,7 +65,7 @@ export interface AppProps {
 }
 
 export default function App({ createWorker }: AppProps = {}) {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   const [result, setResult] = useState<ProcessorResult | null>(null);
   const onResult = useCallback((next: ProcessorResult) => {
     setResult(next);
@@ -74,7 +77,8 @@ export default function App({ createWorker }: AppProps = {}) {
   usePreventFileDrop();
   const report = result?.report ?? null;
   const warnings = result?.warnings ?? [];
-  const render = matchRoute(routes({ processor, report, warnings }), pathname) ?? (() => <NotFoundPage />);
+  const render =
+    matchRoute(routes({ processor, report, warnings, hash }), pathname) ?? (() => <NotFoundPage />);
   // `key` = caminho: trocar de página (até entre /exemplo e /exemplo/dupla) recomeça o estado da página
   // e tira a página da tela de erro. O cabeçalho fica fora do boundary: sempre dá para navegar.
   return (
