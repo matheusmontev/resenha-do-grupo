@@ -299,6 +299,15 @@ describe('item 6 — fim de semana exige os 7 dias e proporção entre 0 e 1', (
     ]);
     expect(trophy(stats, 'fim-de-semana')).toMatchObject({ winner: 'Ana', value: 0.4 });
   });
+
+  it('`byWeekday` com 8 posições sai da disputa (mesmo com domingo e sábado legíveis)', () => {
+    const stats = chatOf([
+      person('Ana', { byWeekday: week(5, 5) }),
+      person('Bia', { byWeekday: week(4, 4) }),
+      person('Caio', { byWeekday: [...week(6, 6), 0] }),
+    ]);
+    expect(trophy(stats, 'fim-de-semana')).toMatchObject({ winner: 'Ana', value: 0.5 });
+  });
 });
 
 describe('item 7 — -0 vira 0', () => {
@@ -418,6 +427,25 @@ describe('Testador 1 — `messages` inválido de uma pessoa não muda o resultad
 
   it('vizinho: Bia válida → Ana Microfone Aberto', () => {
     expect(reference.Ana).toBe('microfone');
+  });
+
+  const artista = (biaMessages: number) =>
+    chatOf([
+      person('Ana', { emojis: 40 }),
+      person('Bia', { messages: biaMessages, emojis: 5 }),
+      person('Caio', { emojis: 10 }),
+    ]);
+
+  it('emojis de quem tem `messages` inválido não entram na taxa (count e base juntos)', () => {
+    const stats = artista(Number.NaN);
+    expect(buildContext(stats).sums.emojis).toEqual({ count: 50, base: 40 });
+    expect(archetypesOf(stats).Ana).toBe('artista');
+  });
+
+  it('vizinho: Bia válida entra na taxa e a Ana continua Artista do Emoji', () => {
+    const stats = artista(20);
+    expect(buildContext(stats).sums.emojis).toEqual({ count: 55, base: 60 });
+    expect(archetypesOf(stats).Ana).toBe('artista');
   });
 });
 

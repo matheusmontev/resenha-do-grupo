@@ -39,10 +39,18 @@ Valide com `checkReport` de `src/core/invariants.ts`.
 6. Se o empate tiver mais de `MAX_SHARED_WINNERS` (5) pessoas, o troféu também fica de fora.
 7. `value` é o valor que decidiu (sempre finito); `valueLabel` é ele formatado em pt-BR.
 8. **Dados completos (decisão T1):** troféu só com dado completo. Nada usa `topEmojis` (é só o top 5 de cada
-   pessoa), e o "Ímã de Respostas" só sai com `replyPairs.length < 20` (lista não cortada no top 20).
+   pessoa), e o "Ímã de Respostas" só sai com `replyPairs.length < 20` (lista não cortada no top 20). Quem
+   tem algum par com contagem inválida fica fora do Ímã (a soma dele estaria incompleta).
 9. **Entrada fora do contrato (decisão T2):** campo não finito ou negativo tira **só aquela pessoa** daquela
-   métrica. As somas da conversa (`context.ts`) ignoram esses valores, datas passam por `isValidDate`
-   (`|ts| ≤ 8,64e15`) e `buildReport` nunca lança nem escreve `NaN`/`Infinity`/`undefined`.
+   métrica (`valid`; `-0` vira `0`). Também são inválidos:
+   - contagem de no máximo uma por mensagem (áudios, figurinhas + GIFs, fotos + vídeos, risadas, perguntas,
+     madrugada, manhã, inícios, apagadas, editadas, `pair.*`) **maior que `messages`** (`perMessage`);
+   - mensagens de texto negativas (mídias + apagadas > `messages`: `textMessages` dá `NaN`, não 0), e
+     palavras com 0 textos (`validWords`);
+   - `byWeekday` sem exatamente 7 dias válidos, ou fim de semana acima de 100%.
+
+   As somas da conversa (`context.ts`) só usam quem tem contagem **e** base válidas, datas passam por
+   `isValidDate` (`|ts| ≤ 8,64e15`) e `buildReport` nunca lança nem escreve `NaN`/`Infinity`/`undefined`.
 
 ## Desempate
 
@@ -95,7 +103,8 @@ muda (o link usa os ids).
 
 Cada troféu tem 3 frases escritas à mão, da mais leve (nível 0) para a mais intensa (nível 2). O nível sai dos
 números: faixas de valor (ex.: áudios < 20 / < 100 / ≥ 100) ou proporção sobre o total relativa à média
-(ex.: tagarela). As frases só interpolam números formatados e expressões fixas ("o grupo" / "a conversa").
+(tagarela, Fim do Silêncio, Ímã). A proporção usa só os **concorrentes válidos** da disputa (`ContenderPool`):
+quem ficou de fora por dado inválido não conta como 0 e não muda a frase. As frases só interpolam números formatados e expressões fixas ("o grupo" / "a conversa").
 
 Textos (decisão T5): servem para qualquer pessoa (sem gênero marcado) e para grupo e dupla. Singular e plural
 seguem o número **exibido** (`plural`/`pluralDecimal`): "1 palavra por mensagem" vale também para 1,04.
@@ -105,8 +114,10 @@ Originalidade (decisão T6): nenhum título igual ou parecido com os de outros s
 ## Arquétipos
 
 Cada arquétipo pontuado mede quanto a pessoa foge da média da conversa (taxa dela ÷ taxa da conversa), com um
-mínimo absoluto e um mínimo relativo. As pontuações são comparadas com 6 casas decimais (`quantize`), para
-uma razão exata como 0,6 ÷ 0,4 contar como 1,5 (decisão T3).
+mínimo absoluto e um mínimo relativo. A razão é calculada em cruz e comparada na precisão original:
+`meetsMin` aceita só a tolerância relativa de 1e-9, para 0,6 ÷ 0,4 (1,4999999999999998) contar como 1,5
+(decisão T3) sem que 1,4999998 passe. A ordenação usa a pontuação sem arredondar. A mediana de resposta da
+conversa (`ligeiro`) é calculada uma vez por relatório (`ctx.replyMedian`, com ≥ 2 medianas válidas).
 
 | id            | Título                      | Pontuação                                                    | Mínimo          |
 | ------------- | --------------------------- | ------------------------------------------------------------ | --------------- |
@@ -134,7 +145,8 @@ iguais. Quem sobrar fica com `equilibrio`.
 ## Destaques do perfil
 
 Nesta ordem, cada um omitido quando o dado não existe ou é inválido (risada positiva abaixo de 0,5% aparece
-como "menos de 1%"): Mensagens · Horário nobre · Dia favorito
+como "menos de 1%"; o horário nobre só olha as 24 primeiras posições de `byHour`; o emoji favorito exige
+contagem > 0): Mensagens · Horário nobre · Dia favorito
 · Emoji favorito · **Palavra favorita** · Tempo de resposta · Risadas · Maior sequência · No grupo desde / Na
 conversa desde. `trophyIds` = troféus ganhos ou empatados, na ordem de `trophies`.
 
