@@ -669,7 +669,13 @@ describe('ciclo 1: progresso e erros de arquivo local', () => {
     'arquivo local que o navegador não consegue ler (%s) → file_unreadable',
     async (name) => {
       const arrayBuffer = () => Promise.reject(new DOMException('falhou', name));
-      const file = { size: 10, name: 'conversa.txt', arrayBuffer } as unknown as WorkerFile;
+      // O leitor lê a assinatura com `file.slice(0, 4).arrayBuffer()`: o recorte falha do mesmo jeito.
+      const file = {
+        size: 10,
+        name: 'conversa.txt',
+        arrayBuffer,
+        slice: () => ({ arrayBuffer }),
+      } as unknown as WorkerFile;
       expect(await failure(file)).toEqual({
         code: 'file_unreadable',
         message: PROCESS_ERROR_MESSAGES.file_unreadable,
@@ -684,7 +690,12 @@ describe('ciclo 1: progresso e erros de arquivo local', () => {
 
   it('outro erro ao ler os bytes → unexpected', async () => {
     const arrayBuffer = () => Promise.reject(new TypeError('boom'));
-    const file = { size: 10, name: 'conversa.txt', arrayBuffer } as unknown as WorkerFile;
+    const file = {
+      size: 10,
+      name: 'conversa.txt',
+      arrayBuffer,
+      slice: () => ({ arrayBuffer }),
+    } as unknown as WorkerFile;
     expect((await failure(file)).code).toBe('unexpected');
   });
 });

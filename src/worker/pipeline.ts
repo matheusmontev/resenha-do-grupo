@@ -73,10 +73,6 @@ function isFileReadError(error: unknown): boolean {
   );
 }
 
-/**
- * Cria o repassador de progresso: converte (etapa, fração) em percentual inteiro e monotônico, sempre
- * dentro da faixa da etapa (fração fora de [0, 1] ou não finita é limitada). Exportado para testes.
- */
 /** O envio de um `progress` à tela falhou (não é defeito do arquivo). */
 export class ProgressDeliveryFailure extends Error {
   constructor(options?: { cause?: unknown }) {
@@ -85,6 +81,10 @@ export class ProgressDeliveryFailure extends Error {
   }
 }
 
+/**
+ * Cria o repassador de progresso: converte (etapa, fração) em percentual inteiro e monotônico, sempre
+ * dentro da faixa da etapa (fração fora de [0, 1] ou não finita é limitada). Exportado para testes.
+ */
 export function progressReporter(onProgress: PipelineOptions['onProgress']) {
   let lastStage: ProcessingStage | null = null;
   let lastPercent = -1;

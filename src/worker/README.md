@@ -3,15 +3,15 @@
 Roda `readExport → parseChat → computeStats → buildReport` fora da thread principal, com progresso e
 cancelamento. Sem rede e sem `console`: o conteúdo da conversa nunca sai do worker; só o `Report` volta para a UI.
 
-| Arquivo           | O que faz                                                                           |
-| ----------------- | ----------------------------------------------------------------------------------- |
-| `protocol.ts`     | Tipos das mensagens UI ↔ worker, faixas de progresso, códigos e mensagens de erro   |
-| `pipeline.ts`     | `processExport(file, { onProgress })` → `Report`; `toProcessError(erro)`            |
-| `handler.ts`      | `handleRequest(pedido, post)`: roda o pipeline e responde (testável em Node)        |
-| `worker.ts`       | Ponto de entrada do worker (`self.onmessage` → `handleRequest`)                     |
-| `report.ts`       | `buildReport(stats)`: adaptador temporário até a Tarefa 5 (troféus e perfis) entrar |
-| `reportShape.ts`  | `isReportShape`: confere a forma completa do `Report` antes de a UI publicá-lo      |
-| `test-helpers.ts` | Fixtures, `.zip` sintético e espiões de rede (só testes)                            |
+| Arquivo           | O que faz                                                                         |
+| ----------------- | --------------------------------------------------------------------------------- |
+| `protocol.ts`     | Tipos das mensagens UI ↔ worker, faixas de progresso, códigos e mensagens de erro |
+| `pipeline.ts`     | `processExport(file, { onProgress })` → `Report`; `toProcessError(erro)`          |
+| `handler.ts`      | `handleRequest(pedido, post)`: roda o pipeline e responde (testável em Node)      |
+| `worker.ts`       | Ponto de entrada do worker (`self.onmessage` → `handleRequest`)                   |
+| `report.ts`       | `buildReport(stats)`: reexporta o da Tarefa 5 (troféus e perfis)                  |
+| `reportShape.ts`  | `isReportShape`: confere a forma completa do `Report` antes de a UI publicá-lo    |
+| `test-helpers.ts` | Fixtures, `.zip` sintético e espiões de rede (só testes)                          |
 
 ## Protocolo
 
