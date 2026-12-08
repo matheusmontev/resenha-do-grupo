@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { manifest } from '../src/pwa/manifest.ts';
-import { SHARE_ACTION, SHARE_FILE_FIELD, SHARE_REDIRECT } from '../src/pwa/shareTarget.ts';
+import { ROUTE_PATHS } from '../src/routes.ts';
 
 const ROOT = join(import.meta.dirname, '..');
 const read = (path: string) => readFileSync(join(ROOT, path));
@@ -18,17 +18,8 @@ function pngSize(bytes: Buffer): { width: number; height: number } {
   return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
 }
 
-/** Rotas do app (tabela em `src/App.tsx`). Mudou lá? Mude aqui e no `vercel.json`. */
-const APP_ROUTES = [
-  '/estudio',
-  '/relatorio',
-  '/exemplo',
-  '/exemplo/dupla',
-  '/r',
-  '/privacidade',
-  '/termos',
-  '/faq',
-];
+/** Rotas que a Vercel precisa reescrever: todas as do app menos `/` (servido como `index.html`). */
+const SPA_REWRITES = ROUTE_PATHS.filter((path) => path !== '/');
 
 describe('manifest', () => {
   it('é instalável: nome, start_url, display e ícones 192/512/maskable', () => {
@@ -49,17 +40,8 @@ describe('manifest', () => {
     }
   });
 
-  it('share_target: POST multipart aceitando .txt, .zip, text/plain e application/zip', () => {
-    const target = manifest.share_target;
-    expect(target.action).toBe(SHARE_ACTION);
-    expect(target.method).toBe('POST');
-    expect(target.enctype).toBe('multipart/form-data');
-    const files = target.params.files;
-    expect(files).toHaveLength(1);
-    expect(files[0]?.name).toBe(SHARE_FILE_FIELD);
-    expect(files[0]?.accept).toEqual(
-      expect.arrayContaining(['.txt', '.zip', 'text/plain', 'application/zip']),
-    );
+  it('sem share_target: o arquivo nunca é enviado num POST para o site', () => {
+    expect(manifest).not.toHaveProperty('share_target');
   });
 });
 
@@ -89,25 +71,20 @@ describe('identidade visual', () => {
 describe('vercel.json', () => {
   const config = JSON.parse(read('vercel.json').toString('utf8')) as {
     rewrites: { source: string; destination: string }[];
-    redirects: { source: string; destination: string; statusCode: number }[];
     headers: { source: string; headers: { key: string; value: string }[] }[];
   };
 
   it('reescreve todas as rotas da SPA para o index.html, sem pegar sw.js nem assets', () => {
     const sources = config.rewrites.map((rewrite) => rewrite.source);
-    expect(sources.toSorted()).toEqual(APP_ROUTES.toSorted());
+    expect(sources.toSorted()).toEqual(SPA_REWRITES.toSorted());
     for (const rewrite of config.rewrites) expect(rewrite.destination).toBe('/index.html');
     for (const file of ['/sw.js', '/assets/index.js', '/manifest.webmanifest', '/icons/icon-192.png']) {
       expect(sources).not.toContain(file);
     }
   });
 
-  it('POST de /compartilhar sem service worker cai no Estúdio (303, que vira GET)', () => {
-    expect(config.redirects).toContainEqual({
-      source: SHARE_ACTION,
-      destination: SHARE_REDIRECT,
-      statusCode: 303,
-    });
+  it('nenhum caminho de share target (sem redirect nem rewrite de /compartilhar)', () => {
+    expect(JSON.stringify(config)).not.toContain('compartilh');
   });
 
   it('CSP só com a própria origem (sem CDN) e cabeçalhos de segurança', () => {
@@ -116,7 +93,17 @@ describe('vercel.json', () => {
     const csp = get('Content-Security-Policy') ?? '';
     expect(csp).toContain("default-src 'self'");
     expect(csp).toContain("script-src 'self';");
-    expect(csp).toContain("worker-src 'self' blob:");
+    const directive = (name: string) =>
+      csp
+        .split(';')
+        .map((part) => part.trim().split(/\s+/))
+        .find(([key]) => key === name)
+        ?.slice(1) ?? [];
+    expect(directive('worker-src')).toEqual(expect.arrayContaining(["'self'", 'blob:']));
+    // Cards PNG (T7): o canvas gera `blob:`/`data:`, mostrados em <img> e lidos com fetch.
+    for (const name of ['img-src', 'connect-src']) {
+      expect(directive(name)).toEqual(expect.arrayContaining(["'self'", 'data:', 'blob:']));
+    }
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).not.toMatch(/https?:|\*/);
     expect(get('X-Content-Type-Options')).toBe('nosniff');
@@ -130,7 +117,7 @@ describe('build', () => {
   const outDir = mkdtempSync(join(tmpdir(), 'resenha-build-'));
   afterAll(() => rmSync(outDir, { recursive: true, force: true }));
 
-  it('gera sw.js com precache do app shell, manifest com share_target e 404.html', async () => {
+  it('gera sw.js com precache do app shell, manifest sem share_target e 404.html', async () => {
     const { build } = await import('vite');
     await build({
       root: ROOT,
@@ -141,12 +128,13 @@ describe('build', () => {
 
     const sw = readFileSync(join(outDir, 'sw.js'), 'utf8');
     expect(sw).toContain('index.html');
-    expect(sw).toContain(SHARE_ACTION);
+    // Sem share target: o worker não trata POST nem guarda arquivos.
+    expect(sw).not.toContain('compartilh');
     expect(sw).not.toContain('self.__WB_MANIFEST');
     expect(sw).not.toContain('og-image.png');
 
     const built = JSON.parse(readFileSync(join(outDir, 'manifest.webmanifest'), 'utf8')) as typeof manifest;
-    expect(built.share_target.action).toBe(SHARE_ACTION);
+    expect(built).not.toHaveProperty('share_target');
     expect(built.icons).toHaveLength(3);
 
     const html = readFileSync(join(outDir, 'index.html'), 'utf8');

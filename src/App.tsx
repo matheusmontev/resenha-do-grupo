@@ -18,6 +18,7 @@ import {
   type ProcessorResult,
   type WorkerFactory,
 } from './ui/processing/useChatProcessor.ts';
+import type { RoutePath } from './routes.ts';
 import { matchRoute, navigate, normalizePath, useLocation } from './ui/router/router.ts';
 
 /**
@@ -34,15 +35,15 @@ import { matchRoute, navigate, normalizePath, useLocation } from './ui/router/ro
  * - T8 `/r`: `'/r': () => <SharedReportPage />`; dentro dela, `useLocation().hash` traz o fragmento
  *   (`#…`) para `decodeReport` e o resultado vai para `<ReportView report={…} />` (sem palavras, D1).
  *   O link é gerado a partir do `report` em memória (ex.: botão no `ReportPage`).
- * - Páginas institucionais (T9): `/privacidade`, `/termos`, `/faq`. O share target do Android chega em
- *   `/estudio?compartilhado=1` e o `StudioPage` entrega o arquivo com `processor.start` (`useSharedFile`).
- *   Rota nova? Acrescente também em `vercel.json` (rewrites de SPA) e no teste de `vercel.json`.
+ * - Páginas institucionais (T9): `/privacidade`, `/termos`, `/faq`.
+ * - Os caminhos vêm de `src/routes.ts` (fonte única, também usada pelo teste do `vercel.json`): uma rota nova
+ *   entra lá primeiro; o tipo `RoutePath` faz o TypeScript recusar esta tabela se faltar ou sobrar caminho.
  */
 function routes(ctx: {
   processor: ReturnType<typeof useChatProcessor>;
   report: Report | null;
   warnings: readonly string[];
-}): Record<string, () => ReactNode> {
+}): Record<RoutePath, () => ReactNode> {
   return {
     '/': () => <HomePage />,
     '/estudio': () => <StudioPage processor={ctx.processor} report={ctx.report} />,

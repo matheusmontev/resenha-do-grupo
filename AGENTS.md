@@ -43,10 +43,11 @@ conversas a dois.
 - `src/core/trophies/` — troféus, perfis e frases (Tarefa 5).
 - `src/core/share/` — cards PNG e link no `#` (Tarefas 7 e 8).
 - `src/worker/` — Web Worker do processamento (Tarefa 6).
-- `src/sw.ts` + `src/pwa/` — service worker da PWA (`vite-plugin-pwa`, `injectManifest`), manifest e share target
-  do Android (sem DOM, como o núcleo). Identidade visual em `public/`, gerada por `npm run gerar:identidade`.
-- `vercel.json` — rewrites de SPA (uma entrada por rota de `src/App.tsx`), redirecionamento do share target e
-  cabeçalhos de segurança/CSP. Rota nova entra lá e em `tests/pwa.test.ts`.
+- `src/sw.ts` + `src/pwa/` — service worker da PWA (`vite-plugin-pwa`, `injectManifest`) e manifest (sem DOM,
+  como o núcleo). **Sem share target** na V1: ver o comentário em `src/pwa/manifest.ts`. Identidade visual em
+  `public/`, gerada por `npm run gerar:identidade`.
+- `src/routes.ts` — fonte única dos caminhos (`ROUTE_PATHS`): `App.tsx` é tipado por ela e `tests/pwa.test.ts`
+  confere os rewrites do `vercel.json` (cabeçalhos de segurança/CSP também ficam lá). Rota nova: os três.
 - `src/ui/` — componentes React; tokens de design em `src/ui/theme.css`.
 - `src/mocks/` — relatórios de exemplo fictícios (`reportGrupo`, `reportDupla`) para a UI antes do motor real.
 - `tests/fixtures/` — conversas **sintéticas** para testes. `tests/setup-ui.ts` — setup dos testes de UI.

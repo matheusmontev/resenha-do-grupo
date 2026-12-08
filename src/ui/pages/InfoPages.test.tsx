@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App.tsx';
+import { ROUTE_PATHS } from '../../routes.ts';
 
 function renderAt(path: string) {
   window.history.replaceState(null, '', path);
@@ -45,8 +46,19 @@ describe('páginas institucionais', () => {
     expect(share).toHaveTextContent(/emojis/);
     expect(share).toHaveTextContent(/texto das mensagens e as palavras mais usadas ficam de fora/);
     expect(share).toHaveTextContent(/imagens PNG/);
-    // O arquivo do share target é apagado depois de lido.
-    expect(screen.getByText(/é apagado assim que é lido/)).toBeInTheDocument();
+    // Sem share target (V1): nenhuma promessa de receber arquivo pelo "Compartilhar" do Android.
+    expect(screen.queryByText(/Compartilhar” do Android/)).not.toBeInTheDocument();
+  });
+
+  it.each(ROUTE_PATHS)('%s (de src/routes.ts) está registrada no App, sem cair no 404', (path) => {
+    renderAt(path);
+    expect(screen.queryByText('Essa página saiu do grupo')).not.toBeInTheDocument();
+  });
+
+  it('FAQ é honesta sobre o "Compartilhar" do Android', () => {
+    renderAt('/faq');
+    fireEvent.click(screen.getByText('Dá para mandar direto do WhatsApp, sem baixar o arquivo?'));
+    expect(screen.getByText(/^Ainda não\./)).toBeInTheDocument();
   });
 
   it('FAQ abre e fecha as respostas', () => {
