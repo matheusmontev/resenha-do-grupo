@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { Report } from './core/types.ts';
 import { reportDupla, reportGrupo } from './mocks/index.ts';
 import { AppShell } from './ui/layout/AppShell.tsx';
@@ -13,6 +13,7 @@ import { ReportPage } from './ui/pages/ReportPage.tsx';
 import { StudioPage } from './ui/pages/StudioPage.tsx';
 import { TermsPage } from './ui/pages/TermsPage.tsx';
 import { SharedReportPage } from './ui/shared-report/SharedReportPage.tsx';
+import { setUpdateBusy } from './ui/layout/serviceWorkerUpdates.ts';
 import { usePreventFileDrop } from './ui/layout/usePreventFileDrop.ts';
 import {
   useChatProcessor,
@@ -77,6 +78,9 @@ export default function App({ createWorker }: AppProps = {}) {
   usePreventFileDrop();
   const report = result?.report ?? null;
   const warnings = result?.warnings ?? [];
+  // Versão nova do site: só recarrega sozinha quando a aba não tem resenha em memória nem leitura em andamento.
+  const busy = processor.state.status === 'processing' || report !== null;
+  useEffect(() => setUpdateBusy(busy), [busy]);
   const render =
     matchRoute(routes({ processor, report, warnings, hash }), pathname) ?? (() => <NotFoundPage />);
   // `key` = caminho: trocar de página (até entre /exemplo e /exemplo/dupla) recomeça o estado da página

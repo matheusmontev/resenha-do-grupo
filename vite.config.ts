@@ -55,7 +55,7 @@ export default defineConfig({
       strategies: 'injectManifest',
       srcDir: 'src',
       filename: 'sw.ts',
-      // Sem prompt de atualização: a versão nova entra quando todas as abas fecharem (ver src/sw.ts).
+      // Sem prompt de atualização: a página ativa a versão nova sozinha quando é seguro (ver src/pwa/updater.ts).
       registerType: 'prompt',
       injectRegister: 'script-defer',
       manifest,
