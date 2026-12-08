@@ -11,7 +11,16 @@
 import type { ChatStats, PersonStats, Profile, Trophy } from '../types.ts';
 import { assignArchetypes } from './archetypes.ts';
 import { buildContext } from './context.ts';
-import { WEEKDAY_NAMES, formatDate, formatInteger, formatMinutes, formatPercent, plural } from './format.ts';
+import {
+  WEEKDAY_NAMES,
+  formatDate,
+  formatInteger,
+  formatMinutes,
+  formatPercent,
+  isValidDate,
+  plural,
+  valid,
+} from './format.ts';
 
 /** Rótulo do destaque derivado de palavras (fica fora do link, D1). */
 export const FAVORITE_WORD_LABEL = 'Palavra favorita';
@@ -26,37 +35,32 @@ function peakIndex(values: readonly number[]): number | null {
   return best;
 }
 
-/** Timestamp que `Date` aceita (±8,64e15 ms); fora disso `Intl` lançaria `RangeError`. */
-const isValidDate = (ts: number): boolean => Number.isFinite(ts) && Math.abs(ts) <= 8.64e15;
-
 export function highlightsOf(p: PersonStats, stats: ChatStats): Profile['highlights'] {
   const out: Profile['highlights'] = [];
   const add = (label: string, value: string | null) => {
     if (value !== null) out.push({ label, value });
   };
 
-  add('Mensagens', Number.isFinite(p.messages) ? formatInteger(p.messages) : null);
+  const messages = valid(p.messages);
+  add('Mensagens', Number.isFinite(messages) ? formatInteger(messages) : null);
   const hour = peakIndex(p.byHour);
   add('Horário nobre', hour === null ? null : `${hour}h`);
   const day = peakIndex(p.byWeekday);
   add('Dia favorito', day === null ? null : (WEEKDAY_NAMES[day] ?? null));
   add('Emoji favorito', p.topEmojis[0]?.key || null);
   add(FAVORITE_WORD_LABEL, p.topWords[0]?.key || null);
-  const reply = p.medianReplyMinutes;
-  add(
-    'Tempo de resposta',
-    reply !== null && Number.isFinite(reply) && reply >= 0 ? formatMinutes(reply) : null,
-  );
+  const reply = p.medianReplyMinutes === null ? Number.NaN : valid(p.medianReplyMinutes);
+  add('Tempo de resposta', Number.isFinite(reply) ? formatMinutes(reply) : null);
+  // Taxa positiva abaixo de 0,5% aparece como "menos de 1%" (nunca "0%" para quem riu).
+  const laughRate = valid(p.laughRate);
   add(
     'Risadas',
-    p.laughs > 0 && Number.isFinite(p.laughRate) ? `${formatPercent(p.laughRate)} das mensagens` : null,
-  );
-  add(
-    'Maior sequência',
-    Number.isFinite(p.longestStreakDays) && p.longestStreakDays >= 2
-      ? plural(p.longestStreakDays, 'dia seguido', 'dias seguidos')
+    valid(p.laughs) > 0 && laughRate > 0 && laughRate <= 1
+      ? `${formatPercent(laughRate)} das mensagens`
       : null,
   );
+  const streak = valid(p.longestStreakDays);
+  add('Maior sequência', streak >= 2 ? plural(streak, 'dia seguido', 'dias seguidos') : null);
   add(
     stats.isGroup ? 'No grupo desde' : 'Na conversa desde',
     isValidDate(p.firstMessageAt) ? formatDate(p.firstMessageAt) : null,

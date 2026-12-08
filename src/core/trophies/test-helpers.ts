@@ -5,6 +5,7 @@
  * privacidade conseguir procurá-las nos troféus.
  */
 import type { ChatStats, Count, MediaCounts, PersonStats } from '../types.ts';
+import { compareCanonical } from './rank.ts';
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -62,6 +63,9 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
+/** Comparação por unidades de código (desempate total, como em `rank.ts`). */
+const codeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
 const sum = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
 const dayOf = (ts: number) => Math.floor(ts / DAY) * DAY;
 const isoDay = (ts: number) => new Date(ts).toISOString().slice(0, 10);
@@ -69,7 +73,7 @@ const isoDay = (ts: number) => new Date(ts).toISOString().slice(0, 10);
 function top(counts: Map<string, number>, limit: number): Count[] {
   return [...counts]
     .map(([key, count]) => ({ key, count }))
-    .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key, 'pt-BR') || (a.key < b.key ? -1 : 1))
+    .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key, 'pt-BR') || codeUnits(a.key, b.key))
     .slice(0, limit);
 }
 
@@ -174,7 +178,8 @@ export function statsFromMessages(
         earlyMessages: sum(byHour.slice(5, 9)),
       };
     })
-    .sort((a, b) => b.messages - a.messages || a.name.localeCompare(b.name, 'pt-BR'));
+    // Mesma ordem de `compareCanonical`: inclui o desempate por unidades de código (NFC × NFD).
+    .sort(compareCanonical);
 
   const heatmap = Array.from({ length: 7 }, () => Array<number>(24).fill(0));
   for (const m of msgs) heatmap[new Date(m.ts).getUTCDay()]![new Date(m.ts).getUTCHours()]! += 1;
@@ -250,7 +255,11 @@ export function statsFromMessages(
       })
       .sort(
         (a, b) =>
-          b.count - a.count || a.from.localeCompare(b.from, 'pt-BR') || a.to.localeCompare(b.to, 'pt-BR'),
+          b.count - a.count ||
+          a.from.localeCompare(b.from, 'pt-BR') ||
+          a.to.localeCompare(b.to, 'pt-BR') ||
+          codeUnits(a.from, b.from) ||
+          codeUnits(a.to, b.to),
       )
       .slice(0, 20),
     events: options.isGroup

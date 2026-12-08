@@ -140,8 +140,30 @@ describe('gerador com semente fixa', () => {
     );
     const report = buildReport(stats);
     expectValid(report);
+    // Ordem canônica exata (item 13): NFD ("e" + U+0301) vem antes de NFC ("é") nas unidades de código.
     const locutor = report.trophies.find((t) => t.id === 'locutor');
-    expect(locutor && [locutor.winner, ...locutor.coWinners].sort()).toEqual([nfc, nfd].sort());
+    expect(locutor).toMatchObject({ winner: nfd, coWinners: [nfc] });
+    expect(stats.people.map((p) => p.name).slice(0, 2)).toEqual([nfd, nfc]);
+    // A ordem não depende da ordem das mensagens.
+    const swapped = statsFromMessages(
+      script([...repeat(5, nfd, { kind: 'audio' }), ...repeat(5, nfc, { kind: 'audio' }), ['Ana'], ['Ana']]),
+      { isGroup: true },
+    );
+    expect(swapped.people.map((p) => p.name).slice(0, 2)).toEqual([nfd, nfc]);
+  });
+
+  it('vizinho do item 13: com mais mensagens, NFC vence mesmo vindo depois nas unidades de código', () => {
+    const nfc = 'José'.normalize('NFC');
+    const nfd = 'José'.normalize('NFD');
+    const stats = statsFromMessages(
+      script([...repeat(5, nfc, { kind: 'audio' }), ['Ana'], ...repeat(5, nfd, { kind: 'audio' }), [nfc]]),
+      { isGroup: true },
+    );
+    expect(stats.people[0]?.name).toBe(nfc);
+    expect(buildReport(stats).trophies.find((t) => t.id === 'locutor')).toMatchObject({
+      winner: nfc,
+      coWinners: [nfd],
+    });
   });
 });
 
@@ -241,7 +263,8 @@ describe('casos de borda', () => {
     const report = buildReport(stats);
     expectValid(report);
     const won = report.trophies.filter((t) => t.winner === 'Lia').map((t) => t.id);
-    expect(won).toEqual(expect.arrayContaining(['carinho', 'bom-dia', 'emoji-carinho']));
+    expect(won).toEqual(expect.arrayContaining(['carinho', 'bom-dia']));
+    // Empate de pontuação com "Artista do Emoji" (2,25 × 2,25): o arquétipo da dupla ganha o desempate (T4).
     expect(report.profiles.find((p) => p.name === 'Lia')?.archetype.id).toBe('coracao');
   });
 

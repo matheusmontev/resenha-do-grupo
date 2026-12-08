@@ -21,13 +21,37 @@ export const formatInteger = (n: number): string => integerFormat.format(n);
 /** Número com até 1 casa decimal em pt-BR ("4,5"). */
 export const formatDecimal = (n: number): string => decimalFormat.format(n);
 
-/** Fração 0..1 como porcentagem inteira em pt-BR ("35%"). */
-export const formatPercent = (fraction: number): string => percentFormat.format(fraction);
-
-/** "1 mensagem" / "2 mensagens" (com separador de milhar). */
-export function plural(n: number, singular: string, pluralForm: string): string {
-  return `${formatInteger(n)} ${n === 1 ? singular : pluralForm}`;
+/**
+ * Fração 0..1 como porcentagem inteira em pt-BR ("35%"). Uma fração positiva que arredondaria para "0%"
+ * vira "menos de 1%" (não esconde que existe).
+ */
+export function formatPercent(fraction: number): string {
+  const shown = percentFormat.format(fraction);
+  return fraction > 0 && shown === percentFormat.format(0) ? 'menos de 1%' : shown;
 }
+
+/** Escolhe singular só quando o número **exibido** é "1" (depois do arredondamento). */
+const pick = (shown: string, singular: string, pluralForm: string) =>
+  `${shown} ${shown === '1' ? singular : pluralForm}`;
+
+/** "1 mensagem" / "2 mensagens" (inteiro, com separador de milhar). */
+export function plural(n: number, singular: string, pluralForm: string): string {
+  return pick(formatInteger(n), singular, pluralForm);
+}
+
+/** Como `plural`, com até 1 casa decimal: "1 palavra" (inclusive 1,04), "4,5 palavras". */
+export function pluralDecimal(n: number, singular: string, pluralForm: string): string {
+  return pick(formatDecimal(n), singular, pluralForm);
+}
+
+/** Maior timestamp que `Date` aceita (±8,64e15 ms). */
+const MAX_DATE_MS = 8.64e15;
+
+/** Timestamp que `Date`/`Intl` aceitam; fora disso `formatDate` lançaria `RangeError`. */
+export const isValidDate = (ts: number): boolean => Number.isFinite(ts) && Math.abs(ts) <= MAX_DATE_MS;
+
+/** Contagem/valor válido (finito e ≥ 0) ou `NaN`. `NaN` se propaga nas contas e tira a pessoa da disputa. */
+export const valid = (n: number): number => (Number.isFinite(n) && n >= 0 ? n : Number.NaN);
 
 /**
  * Duração em minutos, legível: "menos de 1 min", "4 min", "1 h", "2 h 15 min".
@@ -42,7 +66,10 @@ export function formatMinutes(minutes: number): string {
   return rest === 0 ? `${formatInteger(hours)} h` : `${formatInteger(hours)} h ${rest} min`;
 }
 
-/** Data longa em pt-BR a partir de um timestamp UTC de parede ("12 de março de 2024"). */
+/**
+ * Data longa em pt-BR a partir de um timestamp UTC de parede ("12 de março de 2024").
+ * Confira `isValidDate` antes: fora da faixa do `Date` o `Intl` lança `RangeError`.
+ */
 export const formatDate = (ts: number): string => dateFormat.format(ts);
 
 /** Nomes dos dias da semana (0 = domingo), como em `byWeekday`. */

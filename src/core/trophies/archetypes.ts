@@ -3,19 +3,27 @@
  *
  * Cada arquétipo "pontuado" mede o quanto a pessoa foge da média da conversa numa característica
  * (ex.: proporção de áudios dela ÷ proporção de áudios da conversa). Só pontua quem passa de um
- * mínimo absoluto e de um mínimo relativo (`min`). A distribuição é gulosa e determinística:
+ * mínimo absoluto e de um mínimo relativo (`min`). As pontuações são comparadas com 6 casas decimais
+ * (`quantize`), para uma razão exata como 0,6 ÷ 0,4 contar como 1,5 (decisão T3).
  *
- * 1. Em grupo (3+ pessoas), quem mandou menos de 1/4 da média de mensagens vira **Modo Invisível**.
+ * A distribuição é gulosa e determinística:
+ * 1. Em grupo (3+ pessoas com `messages` válido), quem mandou menos de 1/4 da média de mensagens vira
+ *    **Modo Invisível**.
  * 2. Os pares (pessoa, arquétipo) com pontuação são ordenados por pontuação desc
- *    (empate → ordem canônica da pessoa em `rank.ts` → ordem do arquétipo nesta lista).
+ *    (empate → ordem canônica da pessoa em `rank.ts` → ordem do arquétipo nesta lista; "Coração Mole"
+ *    vem primeiro, então ganha empates na dupla — decisão T4, sem mexer na pontuação).
  * 3. Cada pessoa recebe o primeiro par livre; cada arquétipo aceita no máximo
  *    `ceil(pessoas / arquétipos aplicáveis)` pessoas — assim, num grupo, eles não saem todos iguais.
  * 4. Quem sobrar vira **Equilíbrio em Pessoa**.
  *
- * Textos fixos e originais; nenhum texto de mensagem entra aqui.
+ * Entrada fora do contrato (decisão T2): campo inválido (não finito ou negativo) só tira aquela pessoa
+ * daquele arquétipo; as taxas da conversa (`ctx.sums`) já ignoram esses valores.
+ *
+ * Textos fixos e originais, sem gênero marcado; nenhum texto de mensagem entra aqui.
  */
 import type { Archetype, PersonStats } from '../types.ts';
-import { pairCount, textMessages, type ChatContext } from './context.ts';
+import { pairCount, textMessages, type ChatContext, type ChatRate } from './context.ts';
+import { valid } from './format.ts';
 
 interface ScoredArchetype {
   archetype: Archetype;
@@ -23,20 +31,22 @@ interface ScoredArchetype {
   group?: boolean;
   /** Pontuação (quanto maior, mais a cara da pessoa) ou `null` se não se aplica. */
   score: (p: PersonStats, ctx: ChatContext) => number | null;
-  /** Pontuação mínima para valer. */
+  /** Pontuação mínima para valer (comparada depois de `quantize`). */
   min: number;
 }
 
-/** (taxa da pessoa) ÷ (taxa da conversa); `null` se a pessoa não tem o mínimo absoluto. */
-function ratio(
-  personCount: number,
-  personBase: number,
-  chatCount: number,
-  chatBase: number,
-  minCount: number,
-) {
-  if (personCount < minCount || personBase <= 0 || chatCount <= 0 || chatBase <= 0) return null;
-  return personCount / personBase / (chatCount / chatBase);
+/** Arredonda a pontuação para 6 casas: tira o ruído de ponto flutuante das divisões (T3). */
+export const quantize = (score: number): number => Math.round(score * 1e6) / 1e6;
+
+/**
+ * (taxa da pessoa) ÷ (taxa da conversa). `null` se a pessoa não tem o mínimo absoluto ou se algum
+ * valor é inválido/zero.
+ */
+function ratio(personCount: number, personBase: number, chat: ChatRate, minCount: number): number | null {
+  const count = valid(personCount);
+  const base = valid(personBase);
+  if (!(count >= minCount) || !(base > 0) || !(chat.count > 0) || !(chat.base > 0)) return null;
+  return (count * chat.base) / (base * chat.count);
 }
 
 /** Mediana de uma lista não vazia. */
@@ -46,10 +56,12 @@ function median(values: number[]): number {
   return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
-const finiteMedians = (ctx: ChatContext): number[] =>
-  ctx.people.flatMap((p) =>
-    p.medianReplyMinutes !== null && Number.isFinite(p.medianReplyMinutes) ? [p.medianReplyMinutes] : [],
-  );
+/** Medianas de resposta válidas (finitas e ≥ 0). */
+const validMedians = (ctx: ChatContext): number[] =>
+  ctx.people.flatMap((p) => {
+    const m = p.medianReplyMinutes === null ? Number.NaN : valid(p.medianReplyMinutes);
+    return Number.isFinite(m) ? [m] : [];
+  });
 
 export const ARCHETYPES = {
   motor: {
@@ -74,7 +86,7 @@ export const ARCHETYPES = {
     id: 'paparazzi',
     emoji: '📸',
     title: 'Paparazzi do Rolê',
-    description: 'Se não tem foto, não aconteceu. O arquivo histórico da turma passa por aqui.',
+    description: 'Se não tem foto, não aconteceu. Todo o arquivo histórico passa por aqui.',
   },
   filosofia: {
     id: 'filosofia',
@@ -85,7 +97,7 @@ export const ARCHETYPES = {
   coruja: {
     id: 'coruja',
     emoji: '🦉',
-    title: 'Coruja da Madrugada',
+    title: 'Alma Noturna',
     description: 'Quando todo mundo dorme, essa pessoa vigia. As melhores ideias saem depois da meia-noite.',
   },
   despertador: {
@@ -146,65 +158,78 @@ export const ARCHETYPES = {
 
 const SCORED: readonly ScoredArchetype[] = [
   {
+    archetype: ARCHETYPES.coracao,
+    group: false,
+    // Mesmo critério dos outros (≥ 1,5× a taxa da conversa). Fica no topo da lista para ganhar empates.
+    score: (p, ctx) => ratio(pairCount(ctx.stats, 'loveWords', p.name), p.messages, ctx.sums.loveWords, 3),
+    min: 1.5,
+  },
+  {
     archetype: ARCHETYPES.motor,
-    score: (p, ctx) => (ctx.sums.messages > 0 ? (p.messages / ctx.sums.messages) * ctx.n : null),
+    score: (p, ctx) => {
+      const messages = valid(p.messages);
+      const { messages: total, messagesPeople } = ctx.sums;
+      return Number.isFinite(messages) && total > 0 ? (messages * messagesPeople) / total : null;
+    },
     min: 1.5,
   },
   {
     archetype: ARCHETYPES.microfone,
-    score: (p, ctx) => ratio(p.media.audio, p.messages, ctx.sums.audio, ctx.sums.messages, 5),
+    score: (p, ctx) => ratio(p.media.audio, p.messages, ctx.sums.audio, 5),
     min: 1.5,
   },
   {
     archetype: ARCHETYPES.figurinhas,
     score: (p, ctx) =>
-      ratio(p.media.sticker + p.media.gif, p.messages, ctx.sums.stickerAndGif, ctx.sums.messages, 5),
+      ratio(valid(p.media.sticker) + valid(p.media.gif), p.messages, ctx.sums.stickerAndGif, 5),
     min: 1.5,
   },
   {
     archetype: ARCHETYPES.paparazzi,
     score: (p, ctx) =>
-      ratio(p.media.image + p.media.video, p.messages, ctx.sums.photoAndVideo, ctx.sums.messages, 5),
+      ratio(valid(p.media.image) + valid(p.media.video), p.messages, ctx.sums.photoAndVideo, 5),
     min: 1.5,
   },
   {
     archetype: ARCHETYPES.filosofia,
-    // Palavras por mensagem de texto da pessoa ÷ a da conversa.
-    score: (p, ctx) =>
-      p.messages >= 10 ? ratio(p.words, textMessages(p), ctx.sums.words, ctx.sums.textMessages, 1) : null,
+    // Palavras por mensagem de texto da pessoa ÷ a da conversa; exige 10 mensagens **de texto**.
+    score: (p, ctx) => {
+      const texts = textMessages(p);
+      return texts >= 10 ? ratio(p.words, texts, ctx.sums.words, 1) : null;
+    },
     min: 1.4,
   },
   {
     archetype: ARCHETYPES.coruja,
-    score: (p, ctx) => ratio(p.nightMessages, p.messages, ctx.sums.night, ctx.sums.messages, 5),
+    score: (p, ctx) => ratio(p.nightMessages, p.messages, ctx.sums.night, 5),
     min: 1.5,
   },
   {
     archetype: ARCHETYPES.despertador,
-    score: (p, ctx) => ratio(p.earlyMessages, p.messages, ctx.sums.early, ctx.sums.messages, 5),
+    score: (p, ctx) => ratio(p.earlyMessages, p.messages, ctx.sums.early, 5),
     min: 1.5,
   },
   {
     archetype: ARCHETYPES.plateia,
-    score: (p, ctx) => ratio(p.laughs, p.messages, ctx.sums.laughs, ctx.sums.messages, 5),
+    score: (p, ctx) => ratio(p.laughs, p.messages, ctx.sums.laughs, 5),
     min: 1.4,
   },
   {
     archetype: ARCHETYPES.detetive,
-    score: (p, ctx) => ratio(p.questions, p.messages, ctx.sums.questions, ctx.sums.messages, 5),
+    score: (p, ctx) => ratio(p.questions, p.messages, ctx.sums.questions, 5),
     min: 1.4,
   },
   {
     archetype: ARCHETYPES.artista,
-    score: (p, ctx) => ratio(p.emojis, p.messages, ctx.sums.emojis, ctx.sums.messages, 10),
+    score: (p, ctx) => ratio(p.emojis, p.messages, ctx.sums.emojis, 10),
     min: 1.5,
   },
   {
     archetype: ARCHETYPES.ligeiro,
     score: (p, ctx) => {
-      const mine = p.medianReplyMinutes;
-      if (mine === null || !Number.isFinite(mine) || p.messages < 5) return null;
-      const all = finiteMedians(ctx);
+      const mine = p.medianReplyMinutes === null ? Number.NaN : valid(p.medianReplyMinutes);
+      if (!Number.isFinite(mine) || !(valid(p.messages) >= 5)) return null;
+      const all = validMedians(ctx);
       if (all.length < 2) return null;
       // Piso de 0,5 min para quem responde "na hora" não ter pontuação infinita.
       return median(all) / Math.max(mine, 0.5);
@@ -213,23 +238,7 @@ const SCORED: readonly ScoredArchetype[] = [
   },
   {
     archetype: ARCHETYPES.quebraGelo,
-    score: (p, ctx) => ratio(p.conversationStarts, p.messages, ctx.sums.starts, ctx.sums.messages, 3),
-    min: 1.5,
-  },
-  {
-    archetype: ARCHETYPES.coracao,
-    group: false,
-    // Arquétipo próprio da dupla: pesa 1,5× para ganhar de um empate com os genéricos.
-    score: (p, ctx) => {
-      const r = ratio(
-        pairCount(ctx.stats, 'loveWords', p.name),
-        p.messages,
-        ctx.sums.loveWords,
-        ctx.sums.messages,
-        3,
-      );
-      return r === null ? null : r * 1.5;
-    },
+    score: (p, ctx) => ratio(p.conversationStarts, p.messages, ctx.sums.starts, 3),
     min: 1.5,
   },
 ];
@@ -237,9 +246,13 @@ const SCORED: readonly ScoredArchetype[] = [
 /** Arquétipo de cada pessoa, por nome. Função pura e determinística. */
 export function assignArchetypes(ctx: ChatContext): Map<string, Archetype> {
   const result = new Map<string, Archetype>();
-  const average = ctx.sums.messages / ctx.n;
-  if (ctx.isGroup && ctx.n >= 3) {
-    for (const p of ctx.people) if (p.messages * 4 < average) result.set(p.name, ARCHETYPES.invisivel);
+  const { messages: total, messagesPeople } = ctx.sums;
+  if (ctx.isGroup && messagesPeople >= 3) {
+    // messages < média / 4, em inteiros: messages × 4 × pessoas < total.
+    for (const p of ctx.people) {
+      const messages = valid(p.messages);
+      if (messages * 4 * messagesPeople < total) result.set(p.name, ARCHETYPES.invisivel);
+    }
   }
 
   const applicable = SCORED.filter((a) => a.group === undefined || a.group === ctx.isGroup);
@@ -248,10 +261,10 @@ export function assignArchetypes(ctx: ChatContext): Map<string, Archetype> {
   ctx.people.forEach((p, person) => {
     if (result.has(p.name)) return;
     applicable.forEach((a, archetype) => {
-      const score = a.score(p, ctx);
-      if (score !== null && Number.isFinite(score) && score >= a.min) {
-        candidates.push({ person, archetype, score });
-      }
+      const raw = a.score(p, ctx);
+      if (raw === null || !Number.isFinite(raw)) return;
+      const score = quantize(raw);
+      if (score >= a.min) candidates.push({ person, archetype, score });
     });
   });
   candidates.sort((x, y) => y.score - x.score || x.person - y.person || x.archetype - y.archetype);

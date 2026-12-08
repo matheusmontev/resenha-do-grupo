@@ -1,9 +1,13 @@
 /**
  * Contexto pré-calculado a partir do `ChatStats`, compartilhado por troféus e perfis.
  * Só números e nomes: nada de `topWords` aqui (D1).
+ *
+ * Entrada fora do contrato (decisão T2): valor não finito ou negativo tira **só aquela pessoa** daquela
+ * métrica. As somas abaixo ignoram esses valores, para um dado ruim de uma pessoa nunca mudar o resultado
+ * das outras.
  */
-import { mediaTotal } from '../invariants.ts';
 import type { ChatStats, PersonStats } from '../types.ts';
+import { valid } from './format.ts';
 import { canonicalPeople } from './rank.ts';
 
 /** Expressões que mudam entre grupo e conversa a dois ("o grupo" × "a conversa"). */
@@ -21,21 +25,32 @@ export interface ChatWords {
 const GROUP_WORDS: ChatWords = { o: 'o grupo', O: 'O grupo', no: 'no grupo', do: 'do grupo' };
 const PAIR_WORDS: ChatWords = { o: 'a conversa', O: 'A conversa', no: 'na conversa', do: 'da conversa' };
 
-/** Somas inteiras (exatas) usadas para comparar cada pessoa com a média da conversa. */
+/**
+ * Taxa da conversa: soma de `count` e da `base` (mensagens, ou mensagens de texto), só com as pessoas
+ * que têm os **dois** valores válidos.
+ */
+export interface ChatRate {
+  count: number;
+  base: number;
+}
+
 export interface ChatSums {
+  /** Soma de `messages` válidos. */
   messages: number;
-  textMessages: number;
-  words: number;
-  audio: number;
-  stickerAndGif: number;
-  photoAndVideo: number;
-  night: number;
-  early: number;
-  laughs: number;
-  questions: number;
-  emojis: number;
-  starts: number;
-  loveWords: number;
+  /** Pessoas com `messages` válido (para a média). */
+  messagesPeople: number;
+  /** Palavras ÷ mensagens de texto. */
+  words: ChatRate;
+  audio: ChatRate;
+  stickerAndGif: ChatRate;
+  photoAndVideo: ChatRate;
+  night: ChatRate;
+  early: ChatRate;
+  laughs: ChatRate;
+  questions: ChatRate;
+  emojis: ChatRate;
+  starts: ChatRate;
+  loveWords: ChatRate;
 }
 
 export interface ChatContext {
@@ -47,29 +62,64 @@ export interface ChatContext {
   people: PersonStats[];
   words: ChatWords;
   sums: ChatSums;
-  /** Respostas recebidas por pessoa, somadas de `replyPairs` (top 20 pares: pode estar truncado). */
+  /**
+   * Respostas recebidas por pessoa, somadas de `replyPairs`. Só é confiável com a lista completa
+   * (`replyPairsComplete`): `replyPairs` guarda no máximo 20 pares.
+   */
   repliesReceived: Map<string, number>;
-  /** Soma de `count` em `replyPairs`. */
+  /** Soma de `count` (válidos) em `replyPairs`. */
   repliesListed: number;
+  /** `true` se `replyPairs` tem menos de 20 pares, isto é, não foi cortada no top 20 (decisão T1). */
+  replyPairsComplete: boolean;
 }
 
-/** Mensagens de texto (o que sobra tirando mídias e apagadas; nunca negativo). */
-export const textMessages = (p: PersonStats): number => Math.max(0, p.messages - mediaTotal(p) - p.deleted);
+/** Limite de pares em `ChatStats.replyPairs` (top 20). */
+export const REPLY_PAIRS_LIMIT = 20;
 
-/** Contagem de `pair.<field>` de uma pessoa (0 se não houver). */
+/** Soma das mídias válidas, ou `NaN` se alguma for inválida. */
+const mediaOf = (p: PersonStats): number => Object.values(p.media).reduce((acc, v) => acc + valid(v), 0);
+
+/** Mensagens de texto (mensagens − mídias − apagadas, nunca negativo); `NaN` se algum valor for inválido. */
+export const textMessages = (p: PersonStats): number =>
+  Math.max(0, valid(p.messages) - mediaOf(p) - valid(p.deleted));
+
+/** Contagem válida de `pair.<field>` de uma pessoa (0 se não houver entrada; `NaN` se inválida). */
 export function pairCount(
   stats: ChatStats,
   field: 'goodMorning' | 'goodNight' | 'loveWords',
   name: string,
 ): number {
-  return stats.pair?.[field].find((c) => c.key === name)?.count ?? 0;
+  const entry = stats.pair?.[field].find((c) => c.key === name);
+  return entry ? valid(entry.count) : 0;
 }
 
 export function buildContext(stats: ChatStats): ChatContext {
   const people = canonicalPeople(stats.people);
-  const sumOf = (pick: (p: PersonStats) => number) => people.reduce((acc, p) => acc + pick(p), 0);
+  const rate = (count: (p: PersonStats) => number, base: (p: PersonStats) => number): ChatRate => {
+    let c = 0;
+    let b = 0;
+    for (const p of people) {
+      const pc = count(p);
+      const pb = base(p);
+      if (Number.isFinite(pc) && Number.isFinite(pb)) {
+        c += pc;
+        b += pb;
+      }
+    }
+    return { count: c, base: b };
+  };
+  const messages = (p: PersonStats) => valid(p.messages);
+  const validMessages = people.map(messages).filter(Number.isFinite);
+
   const repliesReceived = new Map<string, number>();
-  for (const r of stats.replyPairs) repliesReceived.set(r.to, (repliesReceived.get(r.to) ?? 0) + r.count);
+  let repliesListed = 0;
+  for (const r of stats.replyPairs) {
+    const count = valid(r.count);
+    if (!Number.isFinite(count)) continue;
+    repliesReceived.set(r.to, (repliesReceived.get(r.to) ?? 0) + count);
+    repliesListed += count;
+  }
+
   return {
     stats,
     isGroup: stats.isGroup,
@@ -77,21 +127,22 @@ export function buildContext(stats: ChatStats): ChatContext {
     people,
     words: stats.isGroup ? GROUP_WORDS : PAIR_WORDS,
     sums: {
-      messages: sumOf((p) => p.messages),
-      textMessages: sumOf(textMessages),
-      words: sumOf((p) => p.words),
-      audio: sumOf((p) => p.media.audio),
-      stickerAndGif: sumOf((p) => p.media.sticker + p.media.gif),
-      photoAndVideo: sumOf((p) => p.media.image + p.media.video),
-      night: sumOf((p) => p.nightMessages),
-      early: sumOf((p) => p.earlyMessages),
-      laughs: sumOf((p) => p.laughs),
-      questions: sumOf((p) => p.questions),
-      emojis: sumOf((p) => p.emojis),
-      starts: sumOf((p) => p.conversationStarts),
-      loveWords: sumOf((p) => pairCount(stats, 'loveWords', p.name)),
+      messages: validMessages.reduce((a, b) => a + b, 0),
+      messagesPeople: validMessages.length,
+      words: rate((p) => valid(p.words), textMessages),
+      audio: rate((p) => valid(p.media.audio), messages),
+      stickerAndGif: rate((p) => valid(p.media.sticker) + valid(p.media.gif), messages),
+      photoAndVideo: rate((p) => valid(p.media.image) + valid(p.media.video), messages),
+      night: rate((p) => valid(p.nightMessages), messages),
+      early: rate((p) => valid(p.earlyMessages), messages),
+      laughs: rate((p) => valid(p.laughs), messages),
+      questions: rate((p) => valid(p.questions), messages),
+      emojis: rate((p) => valid(p.emojis), messages),
+      starts: rate((p) => valid(p.conversationStarts), messages),
+      loveWords: rate((p) => pairCount(stats, 'loveWords', p.name), messages),
     },
     repliesReceived,
-    repliesListed: stats.replyPairs.reduce((acc, r) => acc + r.count, 0),
+    repliesListed,
+    replyPairsComplete: stats.replyPairs.length < REPLY_PAIRS_LIMIT,
   };
 }

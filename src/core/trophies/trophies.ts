@@ -3,7 +3,8 @@
  *
  * Regras gerais (valem para todos os troféus):
  * - troféu `grupo` não sai em conversa a dois, e troféu `dupla` não sai em grupo;
- * - só concorre quem tem valor finito (`metric` devolve `null` para quem não se aplica);
+ * - só concorre quem tem valor finito e ≥ 0 (exceto troféus `signed`, como datas); `metric` devolve
+ *   `null` para quem não se aplica, e um campo inválido (fora do contrato) tira só aquela pessoa (T2);
  * - precisa de pelo menos 2 pessoas concorrendo;
  * - o valor vencedor precisa passar no mínimo do troféu (`qualifies`) — ex.: todo mundo com 0 áudios
  *   não gera "Podcast Não Autorizado";
@@ -27,7 +28,8 @@ function award(def: TrophyDef, ctx: ChatContext): Trophy | null {
   const contenders: Contender[] = [];
   for (const person of ctx.people) {
     const value = def.metric(person, ctx);
-    if (value !== null && Number.isFinite(value)) contenders.push({ person, value });
+    if (value === null || !Number.isFinite(value) || (!def.signed && value < 0)) continue;
+    contenders.push({ person, value });
   }
   if (contenders.length < 2) return null;
   const podium = pickBest(contenders, def.direction ?? 'max');
