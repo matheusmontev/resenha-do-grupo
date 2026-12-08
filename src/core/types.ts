@@ -197,7 +197,10 @@ export interface PersonStats {
   media: MediaCounts;
   /** Mensagens apagadas. */
   deleted: number;
-  /** Mensagens editadas. */
+  /**
+   * Mensagens **de texto** editadas. Mídia marcada como editada (ex.: legenda editada) não conta, porque
+   * `edited ≤ mensagens de texto` (conferido em `checkChatStats`).
+   */
   edited: number;
   /** Mensagens com '?'. */
   questions: number;
@@ -207,10 +210,14 @@ export interface PersonStats {
   laughRate: number;
   /** Total de emojis enviados (cada ocorrência conta). */
   emojis: number;
-  /** Top 5 emojis da pessoa. */
+  /**
+   * Top 5 emojis da pessoa: `count` desc; empate → o que apareceu primeiro na conversa (ordem cronológica
+   * estável). `key` é a chave canônica do emoji (ver `ChatStats.topEmojis`).
+   */
   topEmojis: Count[];
   /**
-   * Top 5 palavras da pessoa, sem stopwords.
+   * Top 5 palavras da pessoa, sem stopwords: `count` desc; empate → a que apareceu primeiro na conversa
+   * (ordem cronológica estável).
    * **Nunca vai para o link compartilhável** (D1): palavras vêm do texto das mensagens.
    */
   topWords: Count[];
@@ -332,11 +339,28 @@ export interface ChatStats {
   /** Mapa de calor [7][24]: dia da semana (0 = domingo) × hora. Soma = `totals.messages`. */
   heatmap: number[][];
   /**
-   * Top 30 palavras da conversa, sem stopwords.
+   * Top 30 palavras da conversa, sem stopwords: `count` desc; empate → a que apareceu primeiro na conversa
+   * (ordem cronológica estável).
    * **Nunca vai para o link compartilhável** (D1): palavras vêm do texto das mensagens.
    */
   topWords: Count[];
-  /** Top 20 emojis da conversa. */
+  /**
+   * Top 20 emojis da conversa: `count` desc; empate → o que apareceu primeiro na conversa (ordem
+   * cronológica estável).
+   *
+   * `key` é a **chave canônica** do emoji (E1), a mesma figura sempre com a mesma chave:
+   * - uma sequência inteira (ZWJ, tom de pele, bandeira, tecla) é 1 emoji e 1 chave, possivelmente com
+   *   vários code points — trate como string, nunca como 1 code point;
+   * - cada componente (partes separadas por ZWJ) fica sem `U+FE0E`/`U+FE0F`, exceto: componente sem tom de
+   *   pele cuja base não tem apresentação de emoji por padrão ganha `U+FE0F` (ex.: coração), e tecla é
+   *   base + `U+FE0F` + `U+20E3`;
+   * - tom de pele é preservado (base + modificador, sem `U+FE0F`);
+   * - tags (`U+E0020`–`U+E007F`) só aparecem nas 3 bandeiras de subdivisão válidas (Inglaterra, Escócia,
+   *   País de Gales); nenhuma outra chave tem tags;
+   * - sequência ZWJ só vira 1 chave com até 4 componentes (E7; família e beijo têm 4): acima disso cada
+   *   componente conta separado, e nenhuma chave tem mais de 3 ZWJ.
+   * Vai para o link (decisão 19); a projeção da Tarefa 8 pode revalidar as chaves.
+   */
   topEmojis: Count[];
   /** Dia com mais mensagens. */
   busiestDay: {
