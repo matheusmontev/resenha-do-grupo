@@ -1,7 +1,8 @@
 import JSZip from 'jszip';
 import { ParseError } from './errors.ts';
-import { detectPlatform } from './header.ts';
-import { hasSpecialChars, isBlank, normalizeSpaces, stripLeadingBidi } from './text.ts';
+import { detectPlatform, matchHeader } from './header.ts';
+import { classifySystem } from './system.ts';
+import { hasSpecialChars, isBlank, normalizeSpaces, stripBidi, stripLeadingBidi } from './text.ts';
 
 /** Codificação em que o texto foi lido. */
 export type TextEncoding = 'utf-8' | 'utf-16le' | 'utf-16be' | 'windows-1252';
@@ -34,10 +35,14 @@ export interface ReadLimits {
 export const DEFAULT_MAX_FILE_BYTES = 1024 * 1024 * 1024;
 export const DEFAULT_MAX_TEXT_BYTES = 200 * 1024 * 1024;
 
-/** Quantos `.txt` do zip testar, no máximo, até achar um que pareça conversa. */
+/** Cabeçalhos plausíveis para um `.txt` parecer conversa (uma conversa tem pelo menos 2 mensagens). */
+const MIN_CHAT_SCORE = 2;
+/** Quantos `.txt` do zip comparar, no máximo. */
 const MAX_ZIP_CANDIDATES = 10;
-/** Quantas linhas do começo olhar para decidir se um texto parece conversa do WhatsApp. */
-const SAMPLE_LINES = 200;
+/** Quantas linhas do começo olhar para medir se um texto parece conversa do WhatsApp. */
+const SAMPLE_LINES = 1000;
+/** Mesmos separadores de linha do parser (CRLF, LF e CR sozinho). */
+const LINE_BREAK = /\r\n|\n|\r/;
 
 export const LATIN1_WARNING =
   'O arquivo não estava em UTF-8, então lemos como Windows-1252 (Latin-1). Se algum acento aparecer estranho, exporte a conversa de novo pelo WhatsApp.';
@@ -76,18 +81,23 @@ export function decodeText(bytes: Uint8Array): DecodedText {
   }
 }
 
-/** `true` se alguma das primeiras linhas tem cabeçalho de data/hora válido do WhatsApp. */
-export function looksLikeChat(text: string): boolean {
-  let start = 0;
-  for (let n = 0; n < SAMPLE_LINES && start < text.length; n++) {
-    let end = text.indexOf('\n', start);
-    if (end < 0) end = text.length;
-    const raw = text.slice(start, end).replace(/\r$/, '');
+/**
+ * Quantas das primeiras linhas são cabeçalho de mensagem plausível: data/hora válida seguida de
+ * "Nome: " ou de uma linha de sistema conhecida. Usado para escolher o `.txt` da conversa dentro do zip
+ * (uma anotação com uma data no começo não ganha de uma conversa).
+ */
+export function chatScore(text: string): number {
+  let score = 0;
+  for (const raw of text.split(LINE_BREAK, SAMPLE_LINES)) {
     const line = hasSpecialChars(raw) ? stripLeadingBidi(normalizeSpaces(raw)) : raw;
-    if (detectPlatform(line) !== null) return true;
-    start = end + 1;
+    const platform = detectPlatform(line);
+    if (platform === null) continue;
+    const header = matchHeader(line, platform);
+    if (header === null || !header.ok) continue;
+    const rest = stripBidi(header.rest);
+    if (rest.indexOf(': ') > 0 || classifySystem(rest) !== null) score++;
   }
-  return false;
+  return score;
 }
 
 function baseName(path: string): string {
@@ -197,8 +207,9 @@ async function readZip(bytes: Uint8Array, maxTextBytes: number): Promise<Decoded
     throw new ParseError('invalid_zip');
   }
 
-  // Candidatos: maior prioridade primeiro; empate → maior tamanho declarado (a conversa costuma ser o
-  // maior .txt). Testa um por vez e fica com o primeiro que não está vazio e parece conversa.
+  // Candidatos: maior prioridade primeiro; empate → maior tamanho declarado. Escolha pelos cabeçalhos de
+  // mensagem plausíveis na amostra (ver `looksBetter`). Sem nenhum, o primeiro não vazio (o parser
+  // explica o erro).
   const candidates: { entry: JSZip.JSZipObject; priority: number; size: number }[] = [];
   zip.forEach((path, entry) => {
     if (entry.dir) return;
@@ -208,21 +219,46 @@ async function readZip(bytes: Uint8Array, maxTextBytes: number): Promise<Decoded
   if (candidates.length === 0) throw new ParseError('zip_without_txt');
   candidates.sort((a, b) => b.priority - a.priority || b.size - a.size);
 
+  let best: DecodedText | null = null;
+  let bestScore = 0;
+  let bestPriority = 0;
   let fallback: DecodedText | null = null;
   let budget = 2 * maxTextBytes;
-  for (const { entry } of candidates.slice(0, MAX_ZIP_CANDIDATES)) {
-    const data = await inflateWithLimit(entry, Math.min(maxTextBytes, budget));
+  const tried = candidates.slice(0, MAX_ZIP_CANDIDATES);
+  for (let i = 0; i < tried.length; i++) {
+    const candidate = tried[i];
+    if (candidate === undefined) continue;
+    const { entry, priority } = candidate;
+    let data: Uint8Array;
+    try {
+      data = await inflateWithLimit(entry, Math.min(maxTextBytes, budget));
+    } catch (err) {
+      // O 1º candidato grande demais é erro; os seguintes só não cabem no orçamento e ficam de fora.
+      if (i > 0 && err instanceof ParseError && err.code === 'too_large') continue;
+      throw err;
+    }
     budget -= data.length;
     // Integridade: o JSZip confere o tamanho, mas não o CRC32 no modo em fluxo; conferimos aqui.
     const crc = declaredCrc(entry);
     if (crc !== null && crc32(data) !== crc) throw new ParseError('invalid_zip');
     const decoded = decodeText(data);
     if (isBlank(decoded.text)) continue;
-    if (looksLikeChat(decoded.text)) return decoded;
     fallback ??= decoded;
+    const score = chatScore(decoded.text);
+    // Parece conversa: ≥ 2 cabeçalhos plausíveis. Entre os que parecem, vence a prioridade do nome; os
+    // candidatos vêm em ordem de prioridade, então só um de mesma prioridade com mais cabeçalhos troca.
+    // Se nenhum parece, fica o de mais cabeçalhos (> 0).
+    const looksBetter =
+      bestScore >= MIN_CHAT_SCORE
+        ? score >= MIN_CHAT_SCORE && priority === bestPriority && score > bestScore
+        : score > bestScore;
+    if (looksBetter) {
+      best = decoded;
+      bestScore = score;
+      bestPriority = priority;
+    }
   }
-  // Nenhum parece conversa: devolve o primeiro não vazio (o parser explica o erro) ou vazio.
-  return fallback ?? { text: '', encoding: 'utf-8' };
+  return best ?? fallback ?? { text: '', encoding: 'utf-8' };
 }
 
 /**
@@ -236,16 +272,18 @@ export async function readExport(file: ExportFile, limits: ReadLimits = {}): Pro
   const sourceName = file.name ?? '';
   if (file.size === 0) throw new ParseError('empty');
   if (file.size > maxFileBytes) throw new ParseError('too_large');
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  // Só a assinatura primeiro: os limites são conferidos ANTES de ler o arquivo inteiro na memória.
+  const signature = new Uint8Array(await file.slice(0, 4).arrayBuffer());
 
   let decoded: DecodedText;
-  if (isZip(bytes)) {
-    decoded = await readZip(bytes, maxTextBytes);
+  if (isZip(signature)) {
+    // No zip, o tamanho descompactado é conferido (declarado e em fluxo) antes de descompactar.
+    decoded = await readZip(new Uint8Array(await file.arrayBuffer()), maxTextBytes);
   } else if (/\.zip$/i.test(sourceName)) {
     throw new ParseError('invalid_zip');
   } else {
-    if (bytes.length > maxTextBytes) throw new ParseError('too_large');
-    decoded = decodeText(bytes);
+    if (file.size > maxTextBytes) throw new ParseError('too_large');
+    decoded = decodeText(new Uint8Array(await file.arrayBuffer()));
   }
   if (isBlank(decoded.text)) throw new ParseError('empty');
   const warnings = decoded.encoding === 'windows-1252' ? [LATIN1_WARNING] : [];

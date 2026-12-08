@@ -125,3 +125,21 @@ describe('splitNames', () => {
     expect(splitNames('Bia, Caio, Davi e Eva')).toEqual(['Bia', 'Caio', 'Davi', 'Eva']);
   });
 });
+
+describe('ciclo 3 · item 9: verbo repetido na linha', () => {
+  it.each([
+    ['Bia saiu com Ana saiu', { kind: 'left', actor: 'Bia saiu com Ana' }],
+    ['Bia saiu', { kind: 'left', actor: 'Bia' }],
+    ['Bia saiu do grupo', { kind: 'left', actor: 'Bia' }],
+    [
+      'Ana mudou a foto e depois mudou a foto do grupo',
+      { kind: 'icon_changed', actor: 'Ana mudou a foto e depois' },
+    ],
+  ])('%s', (line, expected) => {
+    expect(classifySystem(line)).toEqual(expected);
+  });
+
+  it('verbo repetido sem fecho válido continua null', () => {
+    expect(classifySystem('Bia saiu com Ana saiu cedo')).toBeNull();
+  });
+});

@@ -38,9 +38,12 @@ function generate(count: number, platform: Variant): string {
       );
     } else if (platform === 'ios-lrm') {
       out.push(`${LRM}[${date}, ${time}:${pad(d.getUTCSeconds())}] ${author}: ${LRM}imagem ocultada`);
-    } else if (platform === 'android') {
+    } else if (platform === 'android' || platform === 'android-colon') {
       out.push(`${date} ${time} - ${author}: ${body}`);
       if (i % 5000 === 0) out.push(`${date} ${time} - ${author} saiu`);
+      // Item 8 do ciclo 3: mil eventos citando um nome com ": " (o mesmo nome repetido).
+      if (platform === 'android-colon' && i % 100 === 0)
+        out.push(`${date} ${time} - Ana Lima adicionou Equipe: Vendas`);
     } else {
       const content = body.startsWith('<') ? `${LRM}imagem ocultada` : body;
       out.push(`[${date}, ${time}:${pad(d.getUTCSeconds())}] ${author}: ${content}`);
@@ -49,14 +52,14 @@ function generate(count: number, platform: Variant): string {
   return out.join('\n');
 }
 
-type Variant = 'android' | 'ios' | 'android-12h' | 'ios-lrm';
+type Variant = 'android' | 'ios' | 'android-12h' | 'ios-lrm' | 'android-colon';
 
 /**
  * Meta: 100 mil mensagens em < 1 s (medido e informado no log). O teste usa o MELHOR de 3 execuções e um
  * limite de 2 s para não ficar instável numa máquina de CI ocupada (P5).
  */
 describe('desempenho', () => {
-  it.each(['android', 'ios', 'android-12h', 'ios-lrm'] as const)(
+  it.each(['android', 'ios', 'android-12h', 'ios-lrm', 'android-colon'] as const)(
     '100 mil mensagens (%s): meta de 1 s, limite de 2 s no teste',
     (platform) => {
       const text = generate(100_000, platform);

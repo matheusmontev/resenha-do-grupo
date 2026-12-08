@@ -251,3 +251,59 @@ describe('crc32', () => {
     expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926);
   });
 });
+
+describe('ciclo 3 · item 6: escolha do .txt pela contagem de cabeçalhos de mensagem', () => {
+  const NOTES = '01/03/2026 09:00 - backup de agenda\nnotas soltas\nmais notas';
+
+  it('_chat.txt de anotações com uma data no começo não ganha da conversa', async () => {
+    const out = await readExport(await zipBlob({ '_chat.txt': NOTES, 'conversa.txt': CHAT }));
+    expect(out.text).toBe(CHAT);
+  });
+
+  it('conversa com quebras só com CR é reconhecida e ganha das anotações', async () => {
+    const crChat = ['Exportação', '01/01/2026 10:00 - Ana: oi', '01/01/2026 10:01 - Bia: olá'].join('\r');
+    const out = await readExport(await zipBlob({ '_chat.txt': crChat, 'notas.txt': NOTES }));
+    expect(out.text).toBe(crChat);
+    expect(parseChat(out.text, { warnings: out.warnings }).participants).toEqual(['Ana', 'Bia']);
+  });
+
+  it('_chat.txt com só 1 cabeçalho plausível (não parece conversa) perde para a conversa', async () => {
+    const one = ['01/03/2026 09:00 - Ana: lembrar do backup', 'notas'].join('\n');
+    const out = await readExport(await zipBlob({ '_chat.txt': one, 'conversa.txt': CHAT }));
+    expect(out.text).toBe(CHAT);
+  });
+
+  it('dois que parecem conversa: vence a prioridade do nome (_chat.txt), mesmo com menos linhas', async () => {
+    const other = '01/01/2026 11:00 - Caio: oi\n01/01/2026 11:01 - Davi: oi\n01/01/2026 11:02 - Caio: ok\n';
+    const out = await readExport(await zipBlob({ 'outra.txt': other, '_chat.txt': CHAT }));
+    expect(out.text).toBe(CHAT);
+  });
+});
+
+describe('ciclo 3 · item 7: limite de texto conferido antes de ler o arquivo', () => {
+  function spyBlob(text: string, name: string): { file: ExportFile; readAll: () => boolean } {
+    let read = false;
+    const blob = named([text], name);
+    const original = blob.arrayBuffer.bind(blob);
+    Object.defineProperty(blob, 'arrayBuffer', {
+      value: () => {
+        read = true;
+        return original();
+      },
+    });
+    return { file: blob, readAll: () => read };
+  }
+
+  it('.txt acima de maxTextBytes → too_large sem ler o arquivo inteiro', async () => {
+    const { file, readAll } = spyBlob(CHAT, 'conversa.txt');
+    const err = await readExport(file, { maxTextBytes: 10, maxFileBytes: 1000 }).catch((e: unknown) => e);
+    expect((err as ParseError).code).toBe('too_large');
+    expect(readAll()).toBe(false);
+  });
+
+  it('.txt dentro do limite é lido normalmente', async () => {
+    const { file, readAll } = spyBlob(CHAT, 'conversa.txt');
+    await expect(readExport(file, { maxTextBytes: 1000 })).resolves.toMatchObject({ text: CHAT });
+    expect(readAll()).toBe(true);
+  });
+});
