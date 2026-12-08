@@ -5,10 +5,13 @@ import { AppShell } from './ui/layout/AppShell.tsx';
 import { ErrorBoundary } from './ui/layout/ErrorBoundary.tsx';
 import { PageError } from './ui/layout/PageError.tsx';
 import { ExamplePage } from './ui/pages/ExamplePage.tsx';
+import { FaqPage } from './ui/pages/FaqPage.tsx';
 import { HomePage } from './ui/pages/HomePage.tsx';
 import { NotFoundPage } from './ui/pages/NotFoundPage.tsx';
+import { PrivacyPage } from './ui/pages/PrivacyPage.tsx';
 import { ReportPage } from './ui/pages/ReportPage.tsx';
 import { StudioPage } from './ui/pages/StudioPage.tsx';
+import { TermsPage } from './ui/pages/TermsPage.tsx';
 import { usePreventFileDrop } from './ui/layout/usePreventFileDrop.ts';
 import {
   useChatProcessor,
@@ -31,9 +34,9 @@ import { matchRoute, navigate, normalizePath, useLocation } from './ui/router/ro
  * - T8 `/r`: `'/r': () => <SharedReportPage />`; dentro dela, `useLocation().hash` traz o fragmento
  *   (`#…`) para `decodeReport` e o resultado vai para `<ReportView report={…} />` (sem palavras, D1).
  *   O link é gerado a partir do `report` em memória (ex.: botão no `ReportPage`).
- * - T9 `/privacidade`, `/termos`, `/faq`: uma entrada para cada página em `src/ui/pages/`.
- *   Share target: entregue o `File` recebido com `processor.start(file)` e navegue para `/estudio`.
- *   Na Vercel, `vercel.json` precisa reescrever todo caminho para `/index.html`.
+ * - Páginas institucionais (T9): `/privacidade`, `/termos`, `/faq`. O share target do Android chega em
+ *   `/estudio?compartilhado=1` e o `StudioPage` entrega o arquivo com `processor.start` (`useSharedFile`).
+ *   Rota nova? Acrescente também em `vercel.json` (rewrites de SPA) e no teste de `vercel.json`.
  */
 function routes(ctx: {
   processor: ReturnType<typeof useChatProcessor>;
@@ -46,6 +49,9 @@ function routes(ctx: {
     '/relatorio': () => <ReportPage report={ctx.report} warnings={ctx.warnings} />,
     '/exemplo': () => <ExamplePage variant="grupo" report={reportGrupo} />,
     '/exemplo/dupla': () => <ExamplePage variant="dupla" report={reportDupla} />,
+    '/privacidade': () => <PrivacyPage />,
+    '/termos': () => <TermsPage />,
+    '/faq': () => <FaqPage />,
   };
 }
 
