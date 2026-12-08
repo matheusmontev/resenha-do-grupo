@@ -18,7 +18,8 @@
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc -b --noEmit",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "gerar:fixture-grande": "node scripts/gerar-fixture-grande.ts"
   },
   "dependencies": {
     "jszip": "^3.10.2",
