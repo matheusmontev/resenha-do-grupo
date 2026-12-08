@@ -1,0 +1,7 @@
+Exportado em 07/12/2026
+---
+05/06/2026 10:00 - Úrsula: oi
+05/06/2026 10:01 - Vitor: olá
+05/06/2026 10:02 - Vitor saiu
+linha perdida depois de um evento
+05/06/2026 10:03 - Úrsula: tchau

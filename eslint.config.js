@@ -55,6 +55,21 @@ export default defineConfig([
           name,
           message: 'src/core e src/worker não usam DOM (rodam no Web Worker e em Node).',
         })),
+        // Os tipos do JSZip trazem os tipos do Node para o programa do núcleo; o lint fecha essa brecha.
+        ...[
+          'process',
+          'Buffer',
+          'global',
+          'require',
+          'module',
+          '__dirname',
+          '__filename',
+          'setImmediate',
+          'clearImmediate',
+        ].map((name) => ({
+          name,
+          message: 'src/core e src/worker não usam APIs do Node (rodam no Web Worker do navegador).',
+        })),
       ],
     },
   },
