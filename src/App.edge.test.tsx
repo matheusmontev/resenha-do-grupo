@@ -62,11 +62,14 @@ describe('roteador e App: casos extras (testador)', () => {
     expect(h1()).toHaveTextContent(title);
   });
 
-  it.each(['/Exemplo', '/exemplo/trio', '/r', '/relatorio', '/estudio/x'])('%s é 404', (path) => {
-    renderAt(path);
-    expect(h1()).toHaveTextContent('Essa página saiu do grupo');
-    expect(document.title).toBe('Página não encontrada · Resenha do Grupo');
-  });
+  it.each(['/Exemplo', '/exemplo/trio', '/r', '/Relatorio', '/relatorio/x', '/estudio/x'])(
+    '%s é 404',
+    (path) => {
+      renderAt(path);
+      expect(h1()).toHaveTextContent('Essa página saiu do grupo');
+      expect(document.title).toBe('Página não encontrada · Resenha do Grupo');
+    },
+  );
 
   it('o 404 leva ao Estúdio', () => {
     renderAt('/nada');

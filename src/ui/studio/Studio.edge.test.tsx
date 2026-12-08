@@ -77,8 +77,8 @@ describe('Studio: casos extras (testador)', () => {
 
   it.each([
     [0, '0%', 'Abrindo o arquivo…'],
-    [50, '50%', 'Contando mensagem por mensagem…'],
-    [100, '100%', 'Separando os troféus…'],
+    [50, '50%', 'Lendo mensagem por mensagem…'],
+    [100, '100%', 'Montando a resenha…'],
     [-5, '0%', 'Abrindo o arquivo…'],
     [Number.NaN, '0%', 'Abrindo o arquivo…'],
   ])('processando com progresso %s → %s', (progress, pct, stage) => {

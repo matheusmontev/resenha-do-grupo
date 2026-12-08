@@ -1,50 +1,68 @@
-import { useState } from 'react';
+import type { Report } from '../../core/types.ts';
 import { useDocumentTitle } from '../layout/useDocumentTitle.ts';
+import type { ChatProcessor } from '../processing/useChatProcessor.ts';
 import { Link } from '../router/Link.tsx';
-import { Studio, type StudioStatus } from '../studio/Studio.tsx';
-import { formatBytes } from '../studio/validateFile.ts';
+import { isInternalClick } from '../router/router.ts';
+import { Studio } from '../studio/Studio.tsx';
+
+export interface StudioPageProps {
+  /** Processador do `App` (vive acima das rotas: o processamento continua se a pessoa sair do Estúdio). */
+  processor: ChatProcessor;
+  /** Último relatório pronto (só em memória), para oferecer "ver a resenha" de novo. */
+  report: Report | null;
+}
 
 /**
- * `/estudio`. NESTA ETAPA o processamento é um stub: ao receber o arquivo, mostra um aviso.
- *
- * Tarefa 6: troque o stub pelo worker. Mantenha `Studio` controlado:
- * - `onFile` → inicia o worker (`status: 'processing'`, `progress` vindo das mensagens do worker);
- * - `onCancel` → `worker.terminate()` e volta para `idle`;
- * - erro do worker → `status: 'error'` + mensagem em pt-BR; `onRetry` volta para `idle`;
- * - sucesso → guarda o `Report` no estado do `App` e navega para `/relatorio`.
+ * `/estudio`: entrega do arquivo e processamento no Web Worker.
+ * - `onFile` → `processing` com o progresso e a etapa reais do worker; `onCancel` → `worker.terminate()` e `idle`;
+ * - erro → `error` com a mensagem em pt-BR; `onRetry` → `idle`;
+ * - sucesso → o `App` guarda o `Report` e navega para `/relatorio`.
+ * Um relatório anterior continua disponível (link) se o novo processamento falhar.
  */
-export function StudioPage() {
+export function StudioPage({ processor, report }: StudioPageProps) {
   useDocumentTitle('Estúdio');
-  const [status, setStatus] = useState<StudioStatus>('idle');
-  const [received, setReceived] = useState<{ name: string; size: number } | null>(null);
-
-  // U2: cancelar e tentar de novo limpam tudo (estado, arquivo recebido). Manter o estado do Estúdio
-  // entre navegações (sair e voltar para /estudio) fica para a Tarefa 6, junto com o worker.
-  function reset() {
-    setStatus('idle');
-    setReceived(null);
-  }
+  const { state, start, cancel, reset } = processor;
+  const failed = state.status === 'error';
 
   return (
     <Studio
-      status={status}
-      progress={0}
-      error={null}
-      onFile={(file) => setReceived({ name: file.name, size: file.size })}
-      onCancel={reset}
+      status={state.status}
+      progress={state.progress}
+      stage={state.stage}
+      error={state.error?.message ?? null}
+      fileName={state.fileName ?? undefined}
+      onFile={start}
+      onCancel={cancel}
       onRetry={reset}
     >
       <div aria-live="polite">
-        {received && (
-          <section className="studio-notice sticker" aria-labelledby="studio-notice-title">
-            <h2 id="studio-notice-title">Arquivo recebido</h2>
+        {state.status !== 'processing' && report && (
+          <section className="studio-notice sticker" aria-labelledby="studio-ready-title">
+            <h2 id="studio-ready-title">
+              {failed ? 'A resenha anterior continua aberta' : 'Sua resenha está pronta'}
+            </h2>
             <p>
-              <strong>{received.name}</strong> ({formatBytes(received.size)}) passou na conferência. A leitura
-              da conversa chega na próxima etapa do projeto; por enquanto, dá para ver como a resenha vai
-              ficar.
+              {report.stats.title ? (
+                <>
+                  A resenha de <strong>{report.stats.title}</strong> continua aberta neste aparelho.
+                </>
+              ) : (
+                'A última resenha continua aberta neste aparelho.'
+              )}{' '}
+              {failed
+                ? 'O arquivo novo não deu certo, mas ela não se perdeu.'
+                : 'Para montar outra, é só entregar um novo arquivo acima.'}
             </p>
-            <Link to="/exemplo" className="btn btn-primary">
-              Ver o exemplo
+            {/*
+              Abrir a resenha anterior NESTA aba encerra o erro: ao voltar, o Estúdio está pronto para outro
+              arquivo. Ctrl/⌘/Shift+clique ou botão do meio (nova aba/janela) mantêm o erro aqui.
+            */}
+            <Link
+              to="/relatorio"
+              className="btn btn-primary"
+              onClick={failed ? (event) => isInternalClick(event) && reset() : undefined}
+            >
+              {failed ? 'Ver a resenha anterior' : 'Ver a resenha'}
             </Link>
           </section>
         )}
