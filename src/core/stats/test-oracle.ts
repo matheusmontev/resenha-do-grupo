@@ -110,13 +110,18 @@ export function messy(seed: number, messages: number, people: number): ParsedCha
   for (let i = 1; i < n; i++) {
     if (rand() < 0.02) [list[i - 1], list[i]] = [list[i]!, list[i - 1]!]; // fora de ordem
   }
-  // Inversão garantida: troca o 1º par com horários diferentes a partir de 2n/3.
-  for (let i = Math.max(1, Math.floor((2 * n) / 3)); i < n; i++) {
-    if (list[i]!.ts > list[i - 1]!.ts) {
-      [list[i - 1], list[i]] = [list[i]!, list[i - 1]!];
-      break;
+  // Inversão garantida: troca o 1º par com horários diferentes a partir de 2n/3; se o trecho final só tiver
+  // horários iguais (ou crescentes que já foram trocados), procura na lista inteira.
+  const swapFirstIncreasing = (from: number): boolean => {
+    for (let i = Math.max(1, from); i < n; i++) {
+      if (list[i]!.ts > list[i - 1]!.ts) {
+        [list[i - 1], list[i]] = [list[i]!, list[i - 1]!];
+        return true;
+      }
     }
-  }
+    return false;
+  };
+  if (!swapFirstIncreasing(Math.floor((2 * n) / 3))) swapFirstIncreasing(1);
   return { ...base, messages: list };
 }
 

@@ -24,19 +24,27 @@ import { STOPWORDS } from './stopwords.ts';
 
 /** Pontuação que não termina um link (fica para a frase). */
 const URL_TAIL = `[^\\s.,;:!?)\\]}>"'\\u{201d}\\u{2019}\\u{2026}]`;
+/** Início de link. */
+const URL_START = '(?:https?:\\/\\/|www\\.)';
 /**
  * Link. O fim do link é o último caractere que não é pontuação; a exceção é um `?` logo depois de `=` ou
- * `&` (valor de query, como em `?q=?`), que é parte do link. Só o `?` depois do link completo é pergunta.
- * Linear: o `\S*` consome a parte que percorre.
+ * `&` **dentro da query** (o link já tem um `?` antes, como em `?q=?`), que é parte do link. Só o `?` depois
+ * do link completo é pergunta (`Viu https://x.org/arquivo=?` é pergunta).
+ * Linear: o `\S*` consome a parte que percorre; o lookbehind só pode falhar no 1º `?` do link (os seguintes
+ * já têm um `?` antes deles), então cada link custa O(tamanho).
  */
-const URL = `(?:https?:\\/\\/|www\\.)(?:\\S*(?:[=&]\\?|${URL_TAIL}))?`;
+const URL = `${URL_START}(?:\\S*(?:(?<=${URL_START}\\S*\\?\\S*[=&])\\?|${URL_TAIL}))?`;
 /**
- * E-mail: o token inteiro até o espaço (parte local de até 64 caracteres sem espaço e sem `@`, depois o
- * domínio completo, com quantos rótulos tiver). A parte local só é tentada quando há `@` a até 64
- * caracteres (limite constante por posição), e o domínio usa classes disjuntas que consomem o que percorrem:
- * o custo fica linear mesmo em textos como "a.a.a.a…" sem `@` (sem ReDoS).
+ * E-mail: parte local de 1 a 64 caracteres de e-mail (letras, marcas, dígitos e `. _ % + -`; nada de `/`,
+ * `(`, `:` etc., para não engolir um link ou uma menção que vem antes, como em `(https://x.org/@ana/y)`),
+ * `@` e o domínio completo, com quantos rótulos tiver (rótulos aceitam marcas combinantes: `café` em NFD).
+ * A parte local só é tentada quando há `@` a até 64 caracteres (limite constante por posição), e o domínio
+ * usa classes disjuntas que consomem o que percorrem: o custo fica linear mesmo em textos como "a.a.a.a…"
+ * sem `@` (sem ReDoS).
  */
-const EMAIL = '(?=[^\\s@]{1,64}@)[^\\s@]{1,64}@[\\p{L}\\p{N}-]+(?:\\.[\\p{L}\\p{N}-]+)*';
+const EMAIL_LOCAL = '[\\p{L}\\p{M}\\p{N}._%+-]{1,64}';
+const EMAIL_LABEL = '[\\p{L}\\p{M}\\p{N}-]+';
+const EMAIL = `(?=${EMAIL_LOCAL}@)${EMAIL_LOCAL}@${EMAIL_LABEL}(?:\\.${EMAIL_LABEL})*`;
 /**
  * Menção. Entre isoladores U+2068/U+2069, vai até o isolador de fechamento ou o fim da linha (o nome
  * inteiro é 1 token, qualquer que seja o tamanho). A varredura consome o que percorre, então é linear.
