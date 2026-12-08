@@ -616,15 +616,17 @@ describe('ciclo 2 · item 4: sinais de sistema no iPhone', () => {
     ]);
   });
 
-  it('linha desconhecida com U+200E sem evidência de sistema continua mensagem', () => {
+  it('linha desconhecida com U+200E de quem também fala normalmente continua mensagem (P8)', () => {
     const chat = parseOk(
       join(
         I('08:00:00', `Carla: ${LRM}Mensagem de voz de visualização única`, true),
-        I('08:00:01', 'Ana: oi'),
-        I('08:00:02', 'Bia: oi'),
+        I('08:00:01', 'Carla: oi'),
+        I('08:00:02', 'Ana: oi'),
+        I('08:00:03', 'Bia: oi'),
       ),
     );
     expect(chat.participants).toContain('Carla');
+    expect(chat.messages).toHaveLength(4);
   });
 });
 
@@ -679,13 +681,15 @@ describe('ciclo 2 · item 7 e P4: idioma só com evidência forte', () => {
     expect(parseOk(join(A('09:00', 'Ana: <Media omitted>'), A('09:01', 'Bia: oi'))).messages).toHaveLength(2);
   });
 
-  it('2 marcadores, mas abaixo de 2% das linhas, não recusa', () => {
+  it('2 marcadores em inglês sem maioria (P7) não recusa', () => {
     const lines = [
       ...pt(150),
       A('11:00', 'Ana: <Media omitted>'),
       A('11:01', 'Bia: This message was deleted'),
+      A('11:02', 'Ana: <Mídia oculta>'),
+      A('11:03', 'Bia: Mensagem apagada'),
     ];
-    expect(parseOk(join(...lines)).messages).toHaveLength(152);
+    expect(parseOk(join(...lines)).messages).toHaveLength(154);
   });
 
   it('exportação em inglês com anexos e eventos (datas ≤ 12) é recusada', () => {
@@ -845,5 +849,279 @@ describe('ciclo 2 · P6: limitações aceitas (comportamento documentado)', () =
         },
       }),
     ).toThrow('falha da UI');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Ciclo 3 de revisão: cada item com o caso inválido e o caso válido vizinho.
+// ---------------------------------------------------------------------------
+
+describe('ciclo 3 · item 1 (P7): mm/dd só por maioria', () => {
+  it('duas datas americanas válidas coladas numa mensagem em pt continuam texto', () => {
+    const chat = parseOk(
+      join(
+        A('09:00', 'Ana: Agenda dos EUA:'),
+        '03/15/2026 10:00 - Keynote',
+        '03/16/2026 11:00 - Painel',
+        A('09:01', 'Bia: Valeu'),
+      ),
+    );
+    expect(chat.messages[0]?.text).toBe(
+      'Agenda dos EUA:\n03/15/2026 10:00 - Keynote\n03/16/2026 11:00 - Painel',
+    );
+  });
+
+  it('empate (2 linhas mm/dd e 2 cabeçalhos dd/mm) não recusa', () => {
+    const chat = parseOk(
+      join(A('09:00', 'Ana: a'), '03/15/2026 10:00 - x', '03/16/2026 10:00 - y', A('09:01', 'Bia: b')),
+    );
+    expect(chat.messages).toHaveLength(2);
+  });
+
+  it('exportação mm/dd (maioria das linhas só válida em mm/dd) é recusada', () => {
+    expectParseError(
+      () =>
+        parseChat(
+          join(
+            '01/02/2026 10:00 - Alice: hi',
+            '01/13/2026 10:00 - Bob: hey',
+            '01/14/2026 10:00 - Alice: ok',
+            '01/15/2026 10:00 - Bob: bye',
+          ),
+        ),
+      'unsupported_language',
+    );
+  });
+});
+
+describe('ciclo 3 · item 2 (P7): marcadores em inglês sobre a mensagem inteira e por maioria', () => {
+  it('marcador em inglês seguido de texto em pt é texto e não recusa', () => {
+    const chat = parseOk(
+      join(
+        A('09:00', 'Ana: <Media omitted>'),
+        'Era o exemplo do manual',
+        A('09:01', 'Bia: This message was deleted'),
+        'Era o segundo exemplo',
+      ),
+    );
+    expect(chat.messages.map((m) => m.kind)).toEqual(['text', 'text']);
+    expect(chat.messages[1]?.text).toBe('This message was deleted\nEra o segundo exemplo');
+  });
+
+  it('2 marcadores em inglês e 1 em pt (maioria) recusa', () => {
+    expectParseError(
+      () =>
+        parseChat(
+          join(
+            A('09:00', 'Ana: <Media omitted>'),
+            A('09:01', 'Bia: <Media omitted>'),
+            A('09:02', 'Ana: <Mídia oculta>'),
+          ),
+        ),
+      'unsupported_language',
+    );
+  });
+
+  it('enquete em inglês conta mesmo com as opções nas linhas seguintes', () => {
+    expectParseError(
+      () =>
+        parseChat(
+          join(
+            A('09:00', 'Ana: POLL:'),
+            'Pizza?',
+            'OPTION: sim',
+            A('09:01', 'Bia: POLL:'),
+            'Praia?',
+            A('09:02', 'Ana: hi'),
+          ),
+        ),
+      'unsupported_language',
+    );
+  });
+
+  it('2 marcadores em inglês contra 2 em pt (sem maioria) não recusa', () => {
+    const chat = parseOk(
+      join(
+        A('09:00', 'Ana: <Media omitted>'),
+        A('09:01', 'Bia: <Media omitted>'),
+        A('09:02', 'Ana: <Mídia oculta>'),
+        A('09:03', 'Bia: Mensagem apagada'),
+      ),
+    );
+    expect(chat.messages).toHaveLength(4);
+  });
+});
+
+describe('ciclo 3 · item 3 (P8): aviso desconhecido do iPhone e nome igual ao do grupo', () => {
+  it('fala marcada de quem tem o nome do grupo e é citada em evento continua mensagem', () => {
+    const chat = parseOk(
+      join(
+        I('10:00:00', `Ana: ${LRM}Ana criou o grupo "Ana"`, true),
+        I('10:00:01', `Ana: ${LRM}Olá`, true),
+        I('10:00:02', 'Bia: Oi'),
+      ),
+    );
+    expect(chat.participants).toEqual(['Ana', 'Bia']);
+    expect(chat.messages[0]).toMatchObject({ author: 'Ana', text: 'Olá' });
+  });
+
+  it('"Você chegou cedo!" marcado, de pessoa citada em evento, continua mensagem', () => {
+    const chat = parseOk(
+      join(
+        I('10:00:00', `Grupo: ${LRM}Bia adicionou Ana`, true),
+        I('10:00:01', `Ana: ${LRM}Você chegou cedo!`, true),
+        I('10:00:02', 'Bia: Oi'),
+      ),
+    );
+    expect(chat.participants).toEqual(['Ana', 'Bia']);
+  });
+
+  it.each([undefined, 'WhatsApp Chat - Meu Grupo.zip'])(
+    'aviso desconhecido com U+200E do grupo vira evento, e o grupo não é participante (arquivo: %s)',
+    (sourceName) => {
+      const chat = parseOk(
+        join(
+          I('10:00:00', `Meu Grupo: ${LRM}Armazenamento de mídia deste grupo foi atualizado`, true),
+          I('10:00:01', 'Ana: oi'),
+          I('10:00:02', 'Bia: oi'),
+        ),
+        sourceName,
+      );
+      expect(chat.participants).toEqual(['Ana', 'Bia']);
+      expect(chat.events).toEqual([
+        {
+          ts: utc(2026, 1, 1, 10, 0, 0),
+          kind: 'other',
+          raw: 'Armazenamento de mídia deste grupo foi atualizado',
+        },
+      ]);
+    },
+  );
+
+  it('linha sem U+200E de quem tem o nome do título é mensagem normal', () => {
+    const chat = parseOk(
+      join(I('10:00:00', 'Meu Grupo: oi gente'), I('10:00:01', 'Ana: oi'), I('10:00:02', 'Bia: oi')),
+      'WhatsApp Chat - Meu Grupo.zip',
+    );
+    expect(chat.participants).toContain('Meu Grupo');
+  });
+});
+
+describe('ciclo 3 · item 4 (P9): nomes com ": " nas duas plataformas', () => {
+  it('Android: "Ana promoveu Equipe: Vendas a admin" é evento, sem autor falso', () => {
+    const chat = parseOk(
+      join(A('10:00', 'Ana: oi'), A('10:01', 'Bia: oi'), A('10:02', 'Ana promoveu Equipe: Vendas a admin')),
+    );
+    expect(chat.participants).toEqual(['Ana', 'Bia']);
+    expect(chat.events).toEqual([
+      expect.objectContaining({ kind: 'admin_changed', actor: 'Ana', target: 'Equipe: Vendas' }),
+    ]);
+  });
+
+  it('Android: nome com ": " conhecido separa a fala e reconhece "Equipe: Vendas saiu"', () => {
+    const chat = parseOk(
+      join(
+        A('10:00', 'Ana adicionou Equipe: Vendas'),
+        A('10:01', 'Equipe: Vendas: bom dia'),
+        A('10:02', 'Ana: oi'),
+        A('10:03', 'Equipe: Vendas saiu'),
+      ),
+    );
+    expect(chat.participants).toEqual(['Ana', 'Equipe: Vendas']);
+    expect(chat.events.map((e) => [e.kind, e.actor ?? e.target])).toEqual([
+      ['added', 'Ana'],
+      ['left', 'Equipe: Vendas'],
+    ]);
+  });
+
+  it('iPhone: nome com ": " vindo de evento do grupo separa a fala', () => {
+    const chat = parseOk(
+      join(
+        I('10:00:00', `Grupo: ${LRM}Ana adicionou Equipe: Vendas`, true),
+        I('10:00:01', 'Equipe: Vendas: Oi'),
+        I('10:00:02', 'Ana: Oi'),
+      ),
+    );
+    expect(chat.messages[0]).toMatchObject({ author: 'Equipe: Vendas', text: 'Oi' });
+  });
+
+  it('mensagem com verbo de sistema no corpo, de autor comum, continua mensagem', () => {
+    const chat = parseOk(
+      join(A('10:00', 'Ana: promoveu Bia a admin'), A('10:01', 'Bia: Equipe: Vendas saiu')),
+    );
+    expect(chat.messages.map((m) => [m.author, m.text])).toEqual([
+      ['Ana', 'promoveu Bia a admin'],
+      ['Bia', 'Equipe: Vendas saiu'],
+    ]);
+  });
+});
+
+describe('ciclo 3 · item 5: marcadores autônomos sobre a mensagem reunida', () => {
+  it.each([
+    ['Mensagem apagada', 'foi a frase que apareceu aqui'],
+    ['<Mídia oculta>', 'foi o que o app mostrou'],
+    ['imagem ocultada', 'era assim no iPhone'],
+  ])('"%s" seguido de texto é texto e preserva tudo', (marker, next) => {
+    const chat = parseOk(join(A('10:00', `Ana: ${marker}`), next, A('10:01', 'Bia: Entendi')));
+    expect(chat.messages[0]).toMatchObject({ kind: 'text', text: `${marker}\n${next}` });
+  });
+
+  it('marcador sozinho continua marcador', () => {
+    const chat = parseOk(join(A('10:00', 'Ana: Mensagem apagada'), A('10:01', 'Bia: <Mídia oculta>')));
+    expect(chat.messages.map((m) => m.kind)).toEqual(['deleted', 'media_other']);
+  });
+
+  it('anexo com legenda e enquete com opções mantêm o tipo', () => {
+    const chat = parseOk(
+      join(
+        A('10:00', 'Ana: IMG-20260101-WA0001.jpg (arquivo anexado)'),
+        'legenda da foto',
+        A('10:01', 'Bia: ENQUETE:'),
+        'Pizza ou sushi?',
+        'OPÇÃO: Pizza (1 voto)',
+      ),
+    );
+    expect(chat.messages.map((m) => [m.kind, m.text])).toEqual([
+      ['image', ''],
+      ['poll', ''],
+    ]);
+  });
+});
+
+describe('ciclo 3 · item 10: nome só com invisíveis', () => {
+  const RLM = String.fromCharCode(0x200f);
+
+  it('Android: nome só com U+200F vira "Contato sem nome"', () => {
+    const chat = parseOk(join(A('10:00', `${RLM}: oi`), A('10:01', 'Bia: oi'), A('10:02', `${RLM}: tudo?`)));
+    expect(chat.participants).toEqual(['Contato sem nome', 'Bia']);
+  });
+
+  it('iPhone: nome só com U+200F vira "Contato sem nome"', () => {
+    const chat = parseOk(join(I('10:00:00', `${RLM}: oi`), I('10:00:01', 'Bia: oi')));
+    expect(chat.participants).toEqual(['Bia', 'Contato sem nome']);
+  });
+
+  it('dois contatos diferentes sem nome viram "Contato sem nome" e "Contato sem nome 2", na ordem do arquivo', () => {
+    const RLE = String.fromCharCode(0x202a);
+    const PDF = String.fromCharCode(0x202c);
+    const chat = parseOk(
+      join(
+        A('10:00', `${RLM}: a`),
+        A('10:01', `Ana: b`),
+        A('10:02', `x ${RLE}${PDF}: c`.slice(2)),
+        A('10:03', `${RLM}: d`),
+      ),
+    );
+    expect(chat.messages.map((m) => m.author)).toEqual([
+      'Contato sem nome',
+      'Ana',
+      'Contato sem nome 2',
+      'Contato sem nome',
+    ]);
+  });
+
+  it('nome com letras e invisíveis nas pontas só perde os invisíveis', () => {
+    const chat = parseOk(join(A('10:00', `${RLM}Ana${RLM}: a`), A('10:01', 'Bia: b')));
+    expect(chat.participants).toEqual(['Ana', 'Bia']);
   });
 });

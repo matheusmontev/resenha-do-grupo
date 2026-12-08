@@ -144,11 +144,36 @@ export function classifyContent(first: string): MessageKind {
   return 'text';
 }
 
-/** `true` se o corpo inteiro da mensagem é um marcador de exportação em inglês. */
-export function isEnglishMessageMarker(content: string): boolean {
-  const s = content.trim();
+/** Marcadores em inglês que admitem linhas depois (opções da enquete, legenda do anexo). */
+const ENGLISH_STRUCTURAL = /^(?:POLL:|\S+ \(file attached\)|(?:.+ )?<attached: [^<>]+>)$/;
+
+/**
+ * `true` se a mensagem (corpo já reunido, com as continuações) é um marcador de exportação em inglês: o
+ * corpo inteiro é o marcador, ou a 1ª linha é um marcador que admite continuação (enquete, anexo).
+ */
+export function isEnglishMessageMarker(body: string): boolean {
+  const s = body.trim();
   // Atalho barato antes da regex: todo marcador em inglês tem uma destas palavras.
-  return s.length <= 600 && ENGLISH_HINT.test(s) && ENGLISH_MESSAGE.test(s);
+  if (s.length > 600 || !ENGLISH_HINT.test(s)) return false;
+  const nl = s.indexOf(String.fromCharCode(10));
+  if (nl < 0) return ENGLISH_MESSAGE.test(s);
+  return ENGLISH_STRUCTURAL.test(s.slice(0, nl).trim());
+}
+
+/**
+ * `true` se a 1ª linha é um marcador que, sozinho, substitui a mensagem inteira (apagada, mídia oculta,
+ * visualização única). Com texto nas linhas seguintes, a mensagem é texto comum (item 5 do ciclo 3).
+ */
+export function isStandaloneMarker(first: string): boolean {
+  const s = first.trim();
+  return (
+    DELETED.test(s) ||
+    HIDDEN_ANDROID.test(s) ||
+    HIDDEN_IOS.test(s) ||
+    (s.includes('documento o') && HIDDEN_DOCUMENT_NAMED.test(s)) ||
+    VIEW_ONCE_TAG.test(s) ||
+    VIEW_ONCE_PHRASE.test(s)
+  );
 }
 
 /** `true` se a linha de sistema está em inglês. */
