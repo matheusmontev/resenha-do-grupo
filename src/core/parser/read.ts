@@ -39,6 +39,8 @@ export const DEFAULT_MAX_TEXT_BYTES = 200 * 1024 * 1024;
 const MAX_ZIP_CANDIDATES = 10;
 /** Quantas linhas do começo olhar para medir se um texto parece conversa do WhatsApp. */
 const SAMPLE_LINES = 1000;
+/** Teto de linhas lidas pela amostra do zip (`SAMPLE_LINES` cabeçalhos ou isto × `SAMPLE_LINES` linhas). */
+const MAX_SCAN_FACTOR = 50;
 /** Mesmos separadores de linha do parser (CRLF, LF e CR sozinho). */
 const LINE_BREAK = /\r\n|\n|\r/;
 
@@ -88,14 +90,17 @@ export interface ChatScore {
 }
 
 /**
- * Mede, nas primeiras linhas (mesmos separadores do parser), quantos autores distintos e quantos
+ * Mede, nos primeiros cabeçalhos (mesmos separadores do parser), quantos autores distintos e quantos
  * cabeçalhos plausíveis o texto tem. Usado para escolher o `.txt` da conversa dentro do zip: anotações
  * com datas (um autor só) não ganham de uma conversa.
  */
 export function chatScore(text: string): ChatScore {
   const authors = new Set<string>();
   let heads = 0;
-  for (const raw of text.split(LINE_BREAK, SAMPLE_LINES)) {
+  // A amostra conta cabeçalhos, não linhas: mensagens longas (muitas linhas de continuação) não escondem o
+  // segundo autor. O teto de linhas lidas limita o custo em `.txt` que não é conversa.
+  for (const raw of text.split(LINE_BREAK, SAMPLE_LINES * MAX_SCAN_FACTOR)) {
+    if (heads >= SAMPLE_LINES) break;
     const line = hasSpecialChars(raw) ? stripLeadingBidi(normalizeSpaces(raw)) : raw;
     const platform = detectPlatform(line);
     if (platform === null) continue;
