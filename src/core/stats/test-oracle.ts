@@ -39,7 +39,7 @@ export function oracle(input: ParsedChat) {
       const b = seg[i]!;
       if (a.author === b.author) continue;
       gaps.set(b.author, [...(gaps.get(b.author) ?? []), (b.ts - a.ts) / MIN]);
-      const k = `${b.author}|${a.author}`;
+      const k = JSON.stringify([b.author, a.author]); // tupla sem perda (nomes podem ter qualquer caractere)
       pairs.set(k, (pairs.get(k) ?? 0) + 1);
     }
   }
@@ -74,7 +74,7 @@ export function oracle(input: ParsedChat) {
   }
   const pairList = [...pairs]
     .map(([k, count]) => {
-      const [from = '', to = ''] = k.split('|');
+      const [from, to] = JSON.parse(k) as [string, string];
       return { from, to, count };
     })
     .sort(
@@ -85,21 +85,58 @@ export function oracle(input: ParsedChat) {
   return { starts, gaps, median, pairList, busiest, heat, silence };
 }
 
-/** Embaralha um pouco (troca vizinhos) e injeta pausas de exatamente 6 h e 6 h − 1 ms. */
+/**
+ * Conversa aleatória "bagunçada": pausas de exatamente 6 h e de 6 h − 1 ms e mensagens fora de ordem.
+ * Além das ocorrências aleatórias, cada condição é **injetada de forma determinística** pelo menos uma vez
+ * (6 h em n/3, 6 h − 1 ms em n/2, uma inversão a partir de 2n/3), para toda semente com ≥ 4 mensagens.
+ * Use `edgeConditions` para conferir que elas estão lá.
+ */
 export function messy(seed: number, messages: number, people: number): ParsedChat {
   const base = randomChat({ seed, messages, people });
   const rand = seededRandom(seed * 7919);
   const list = base.messages.map((m) => ({ ...m }));
+  const n = list.length;
+  const forcedSix = Math.max(1, Math.floor(n / 3));
+  const forcedSixMinus = Math.max(2, Math.floor(n / 2));
   let shift = 0;
-  for (let i = 1; i < list.length; i++) {
+  for (let i = 1; i < n; i++) {
     const r = rand();
-    if (r < 0.01)
-      shift += SIX_HOURS - (list[i]!.ts + shift - list[i - 1]!.ts); // pausa de exatamente 6 h
-    else if (r < 0.02) shift += SIX_HOURS - 1 - (list[i]!.ts + shift - list[i - 1]!.ts); // 6 h − 1 ms
+    const gapNow = list[i]!.ts + shift - list[i - 1]!.ts;
+    if (i === forcedSix || (i !== forcedSixMinus && r < 0.01))
+      shift += SIX_HOURS - gapNow; // exatamente 6 h
+    else if (i === forcedSixMinus || r < 0.02) shift += SIX_HOURS - 1 - gapNow; // 6 h − 1 ms
     list[i]!.ts += shift;
   }
-  for (let i = 1; i < list.length; i++) {
+  for (let i = 1; i < n; i++) {
     if (rand() < 0.02) [list[i - 1], list[i]] = [list[i]!, list[i - 1]!]; // fora de ordem
   }
+  // Inversão garantida: troca o 1º par com horários diferentes a partir de 2n/3.
+  for (let i = Math.max(1, Math.floor((2 * n) / 3)); i < n; i++) {
+    if (list[i]!.ts > list[i - 1]!.ts) {
+      [list[i - 1], list[i]] = [list[i]!, list[i - 1]!];
+      break;
+    }
+  }
   return { ...base, messages: list };
+}
+
+/** Quantas vezes cada condição de borda aparece: pausas (na ordem cronológica estável) e inversões (no arquivo). */
+export function edgeConditions(input: ParsedChat): {
+  sixHours: number;
+  sixHoursMinus1ms: number;
+  inversions: number;
+} {
+  const sorted = input.messages.map((m, i) => ({ ts: m.ts, i })).sort((a, b) => a.ts - b.ts || a.i - b.i);
+  let sixHours = 0;
+  let sixHoursMinus1ms = 0;
+  for (let i = 1; i < sorted.length; i++) {
+    const gap = sorted[i]!.ts - sorted[i - 1]!.ts;
+    if (gap === SIX_HOURS) sixHours++;
+    if (gap === SIX_HOURS - 1) sixHoursMinus1ms++;
+  }
+  let inversions = 0;
+  for (let i = 1; i < input.messages.length; i++) {
+    if (input.messages[i]!.ts < input.messages[i - 1]!.ts) inversions++;
+  }
+  return { sixHours, sixHoursMinus1ms, inversions };
 }

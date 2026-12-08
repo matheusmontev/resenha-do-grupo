@@ -24,16 +24,24 @@ import { STOPWORDS } from './stopwords.ts';
 
 /** Pontuação que não termina um link (fica para a frase). */
 const URL_TAIL = `[^\\s.,;:!?)\\]}>"'\\u{201d}\\u{2019}\\u{2026}]`;
-const URL = `(?:https?:\\/\\/|www\\.)(?:\\S*${URL_TAIL})?`;
 /**
- * E-mail. Tudo limitado (parte local ≤ 64, rótulos ≤ 63, ≤ 8 rótulos) e só tentado quando há `@` a até
- * 64 caracteres sem espaço: sem isso, um texto longo como "a.a.a.a…" sem `@` faria a busca voltar ao fim
- * do texto a cada posição (tempo quadrático / ReDoS).
+ * Link. O fim do link é o último caractere que não é pontuação; a exceção é um `?` logo depois de `=` ou
+ * `&` (valor de query, como em `?q=?`), que é parte do link. Só o `?` depois do link completo é pergunta.
+ * Linear: o `\S*` consome a parte que percorre.
  */
-const EMAIL =
-  '(?=[^\\s@]{1,64}@)[\\p{L}\\p{N}._%+-]{1,64}@[\\p{L}\\p{N}-]{1,63}(?:\\.[\\p{L}\\p{N}-]{1,63}){1,8}';
-/** Menção; o nome entre isoladores é limitado a 100 caracteres (evita tempo quadrático com "@" + isolador repetido). */
-const MENTION = '@\\u{2068}[^\\u{2069}\\n]{0,100}\\u{2069}?|@[\\p{L}\\p{N}_.+-]+';
+const URL = `(?:https?:\\/\\/|www\\.)(?:\\S*(?:[=&]\\?|${URL_TAIL}))?`;
+/**
+ * E-mail: o token inteiro até o espaço (parte local de até 64 caracteres sem espaço e sem `@`, depois o
+ * domínio completo, com quantos rótulos tiver). A parte local só é tentada quando há `@` a até 64
+ * caracteres (limite constante por posição), e o domínio usa classes disjuntas que consomem o que percorrem:
+ * o custo fica linear mesmo em textos como "a.a.a.a…" sem `@` (sem ReDoS).
+ */
+const EMAIL = '(?=[^\\s@]{1,64}@)[^\\s@]{1,64}@[\\p{L}\\p{N}-]+(?:\\.[\\p{L}\\p{N}-]+)*';
+/**
+ * Menção. Entre isoladores U+2068/U+2069, vai até o isolador de fechamento ou o fim da linha (o nome
+ * inteiro é 1 token, qualquer que seja o tamanho). A varredura consome o que percorre, então é linear.
+ */
+const MENTION = '@\\u{2068}[^\\u{2069}\\n]*\\u{2069}?|@[\\p{L}\\p{N}_.+-]+';
 /** Tecla (dígito + `U+20E3`): é emoji, não palavra. */
 const KEYCAP = '[#*0-9]\\u{fe0f}?\\u{20e3}';
 /** Dígito que não é o início de uma tecla. */
@@ -53,8 +61,7 @@ const LETTER_RE = /\p{L}/gu;
 const NON_ASCII_RE = /[^\u{20}-\u{7e}\t\n\r]/u;
 const MARKS_RE = /\p{M}/gu;
 const SEGMENT_SPLIT_RE = /['\u{2019}-]/u;
-/** Vírgula (e espaços) logo antes: ", RS" é sigla de estado, não risada. */
-const AFTER_COMMA_RE = /,\s*$/;
+const SPACE_RE = /\s/;
 
 /**
  * Risadas, testadas em cada palavra em minúsculas e sem acento (palavra inteira; com hífen ou apóstrofo,
@@ -80,6 +87,16 @@ export function isLaughToken(lower: string): boolean {
   if (LAUGH_RE.test(plain)) return true;
   if (!SEGMENT_SPLIT_RE.test(plain)) return false;
   return plain.split(SEGMENT_SPLIT_RE).every((part) => LAUGH_RE.test(part));
+}
+
+/**
+ * `true` se o caractere antes de `index`, pulando todos os espaços, é uma vírgula: ", RS" ou ",    RS"
+ * é sigla de estado, não risada.
+ */
+function afterComma(text: string, index: number): boolean {
+  let i = index - 1;
+  while (i >= 0 && SPACE_RE.test(text.charAt(i))) i--;
+  return text.charAt(i) === ',';
 }
 
 /** Resultado da análise do texto de uma mensagem. */
@@ -117,7 +134,7 @@ export function analyzeText(text: string): TextAnalysis {
     if (token === undefined) continue; // link, e-mail ou menção
     const key = toKey(token);
     if (isLaughToken(key)) {
-      if (token !== 'RS' || !AFTER_COMMA_RE.test(text.slice(Math.max(0, match.index - 4), match.index))) {
+      if (token !== 'RS' || !afterComma(text, match.index)) {
         laugh = true;
       }
       continue;

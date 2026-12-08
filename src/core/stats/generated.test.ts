@@ -3,7 +3,7 @@ import { checkChatStats } from '../invariants.ts';
 import type { ParsedChat } from '../types.ts';
 import { computeStats } from './index.ts';
 import { randomChat } from './test-helpers.ts';
-import { messy, oracle } from './test-oracle.ts';
+import { edgeConditions, messy, oracle } from './test-oracle.ts';
 
 /** Confere o motor contra o oráculo independente (`test-oracle.ts`) e o validador. */
 function checkAgainstOracle(input: ParsedChat): void {
@@ -46,7 +46,13 @@ describe('conversas sintéticas aleatórias (semente fixa) × oráculo independe
   it.each(cases.filter((c) => c.messages >= 25))(
     'semente $seed bagunçada (6 h exatas, 6 h − 1 ms, fora de ordem)',
     ({ seed, messages, people }) => {
-      checkAgainstOracle(messy(seed, messages, people));
+      const input = messy(seed, messages, people);
+      // As condições anunciadas estão mesmo na entrada (item 6 do ciclo 3).
+      const edges = edgeConditions(input);
+      expect(edges.sixHours).toBeGreaterThanOrEqual(1);
+      expect(edges.sixHoursMinus1ms).toBeGreaterThanOrEqual(1);
+      expect(edges.inversions).toBeGreaterThanOrEqual(1);
+      checkAgainstOracle(input);
     },
   );
 
