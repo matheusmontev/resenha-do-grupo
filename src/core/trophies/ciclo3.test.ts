@@ -644,7 +644,7 @@ describe('ciclo 4 — Ímã de Respostas com par de contagem 0', () => {
 
 describe('ciclo 4 — destaque de risadas com contagem impossível', () => {
   const laughs = (p: PersonStats) =>
-    highlightsOf(p, buildContext(chatOf([p, person('Bia')]))).find((h) => h.label === 'Risadas');
+    highlightsOf(p, chatOf([p, person('Bia')])).find((h) => h.label === 'Risadas');
 
   it('100 risadas em 25 mensagens: sem destaque (não "40%")', () => {
     expect(laughs(person('Ana', { messages: 25, laughs: 100, laughRate: 0.4 }))).toBeUndefined();
