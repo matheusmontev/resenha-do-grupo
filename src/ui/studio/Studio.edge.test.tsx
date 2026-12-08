@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { RECEIVING_DELAY_MS } from './Dropzone.tsx';
 import { Studio, type StudioProps, type StudioStatus } from './Studio.tsx';
 import { LARGE_FILE_BYTES, MAX_FILE_BYTES } from './validateFile.ts';
 
@@ -207,5 +208,101 @@ describe('Studio: casos extras (testador)', () => {
     screen.getByRole('button', { name: 'Tentar de novo' }).focus();
     rerender(<Studio status="idle" {...props} />);
     expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
+describe('Studio: arquivo demorando a chegar depois do seletor (ex.: baixando do Google Drive)', () => {
+  const receiving = () => screen.queryByText('Recebendo o arquivo…');
+  function openPickerAndReturn() {
+    fireEvent.click(fileInput());
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+  }
+
+  it('mostra "Recebendo o arquivo…" se o arquivo não chega logo, e some quando ele chega', () => {
+    vi.useFakeTimers();
+    try {
+      const { onFile } = renderStudio();
+      openPickerAndReturn();
+      act(() => vi.advanceTimersByTime(RECEIVING_DELAY_MS - 1));
+      expect(receiving()).not.toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(1));
+      expect(screen.getByRole('status')).toHaveTextContent('Recebendo o arquivo…');
+      expect(screen.getByRole('status')).toHaveTextContent('Google Drive');
+      const f = makeFile('conversa.zip');
+      fireEvent.change(fileInput(), { target: { files: [f] } });
+      expect(receiving()).not.toBeInTheDocument();
+      expect(onFile).toHaveBeenCalledWith(f);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('arquivo grande que demora: o aviso dá lugar à confirmação', () => {
+    vi.useFakeTimers();
+    try {
+      renderStudio();
+      openPickerAndReturn();
+      act(() => vi.advanceTimersByTime(RECEIVING_DELAY_MS));
+      fireEvent.change(fileInput(), { target: { files: [makeFile('exportacao', LARGE_FILE_BYTES + 1)] } });
+      expect(receiving()).not.toBeInTheDocument();
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('arquivo que chega na hora: o aviso nem aparece', () => {
+    vi.useFakeTimers();
+    try {
+      renderStudio();
+      openPickerAndReturn();
+      fireEvent.change(fileInput(), { target: { files: [makeFile('conversa.txt')] } });
+      act(() => vi.advanceTimersByTime(RECEIVING_DELAY_MS * 2));
+      expect(receiving()).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('seletor fechado sem arquivo (evento cancel): nada aparece', () => {
+    vi.useFakeTimers();
+    try {
+      renderStudio();
+      openPickerAndReturn();
+      fireEvent(fileInput(), new Event('cancel'));
+      act(() => vi.advanceTimersByTime(RECEIVING_DELAY_MS * 2));
+      expect(receiving()).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('voltar à janela sem ter aberto o seletor: nada aparece', () => {
+    vi.useFakeTimers();
+    try {
+      renderStudio();
+      act(() => {
+        window.dispatchEvent(new Event('focus'));
+        vi.advanceTimersByTime(RECEIVING_DELAY_MS * 2);
+      });
+      expect(receiving()).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('"Não escolhi nenhum arquivo" esconde o aviso', () => {
+    vi.useFakeTimers();
+    try {
+      renderStudio();
+      openPickerAndReturn();
+      act(() => vi.advanceTimersByTime(RECEIVING_DELAY_MS));
+      fireEvent.click(screen.getByRole('button', { name: 'Não escolhi nenhum arquivo' }));
+      expect(receiving()).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
