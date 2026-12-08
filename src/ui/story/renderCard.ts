@@ -43,7 +43,13 @@ export async function renderCardPng(
   });
 }
 
-export type DeliveryResult = 'shared' | 'downloaded' | 'cancelled';
+/**
+ * - `shared`: foi para a janela de compartilhar;
+ * - `downloaded`: o navegador não compartilha arquivos, então baixou;
+ * - `share_failed`: o navegador recusou ou o compartilhamento falhou, então baixou;
+ * - `cancelled`: a pessoa fechou a janela de compartilhar (nada foi baixado).
+ */
+export type DeliveryResult = 'shared' | 'downloaded' | 'share_failed' | 'cancelled';
 
 /** Baixa o arquivo pelo navegador (link temporário com `download`). */
 export function downloadBlob(blob: Blob, fileName: string, doc: Document = document): void {
@@ -87,7 +93,9 @@ export async function shareOrDownload(
       return 'shared';
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return 'cancelled';
-      // Outros erros (NotAllowedError, falha do sistema): cai para o download.
+      // Outros erros (NotAllowedError, falha do sistema): cai para o download, avisando que foi recusa.
+      downloadBlob(blob, fileName, doc);
+      return 'share_failed';
     }
   }
   downloadBlob(blob, fileName, doc);

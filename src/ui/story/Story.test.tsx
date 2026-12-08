@@ -324,7 +324,7 @@ describe('compartilhar', () => {
     (nav.share as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
       new DOMException('sem gesto', 'NotAllowedError'),
     );
-    await expect(shareOrDownload(blob, 'a.png', 'Resenha', nav)).resolves.toBe('downloaded');
+    await expect(shareOrDownload(blob, 'a.png', 'Resenha', nav)).resolves.toBe('share_failed');
     expect(click).toHaveBeenCalledTimes(1);
 
     const throwing = {
@@ -371,4 +371,87 @@ describe('onde o story abre', () => {
     render(<ReportPage report={null} />);
     expect(screen.queryByRole('button', { name: /ver em modo story/i })).not.toBeInTheDocument();
   });
+});
+
+describe('ciclo 1 — foco preso no story', () => {
+  it('Shift+Tab logo depois de abrir vai para o último controle do story, não para a página de trás', () => {
+    const dialog = openStory();
+    expect(dialog).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(screen.getByRole('button', { name: 'Próxima tela' })).toHaveFocus();
+  });
+
+  it('Tab logo depois de abrir vai para o primeiro controle do story', () => {
+    openStory();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(screen.getByRole('button', { name: 'Fechar o story' })).toHaveFocus();
+  });
+
+  it('quando o botão focado some ("Ver de novo"), o foco volta para dentro do story', () => {
+    render(<StoryViewer report={reportGrupo} onClose={() => {}} initialIndex={5} />);
+    const dialog = screen.getByRole('dialog');
+    const again = screen.getByRole('button', { name: 'Ver de novo' });
+    again.focus();
+    fireEvent.click(again);
+    expect(currentScreen(dialog)).toBe('capa');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
+describe('ciclo 1 — palco rolável', () => {
+  it('o palco é uma região que dá para focar e rolar pelo teclado', () => {
+    openStory();
+    const stage = screen.getByTestId('story-stage');
+    expect(stage).toHaveAttribute('tabindex', '0');
+    expect(stage).toHaveAccessibleName(/conteúdo da tela/i);
+  });
+});
+
+describe('ciclo 1 — mensagens de compartilhar', () => {
+  it('navegador recusa o compartilhamento: diz que falhou e que baixou (não que falta suporte)', async () => {
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true });
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: vi.fn(async () => {
+        throw new DOMException('sem gesto', 'NotAllowedError');
+      }),
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    openStory();
+    fireEvent.click(screen.getByRole('button', { name: 'Compartilhar card' }));
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent(/não deixou compartilhar/i);
+    expect(status).toHaveTextContent('resenha-churrasco-de-domingo-1-capa.png');
+    expect(status).not.toHaveTextContent(/não compartilha arquivos/);
+  });
+
+  it('toBlob sem imagem: mostra erro e não baixa nada', async () => {
+    (HTMLCanvasElement.prototype.toBlob as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+      (callback: BlobCallback) => callback(null),
+    );
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    openStory();
+    fireEvent.click(screen.getByRole('button', { name: 'Baixar PNG' }));
+    expect(await screen.findByText(/Não deu para gerar o card.*imagem do card/)).toBeInTheDocument();
+    expect(click).not.toHaveBeenCalled();
+  });
+});
+
+describe('ciclo 1 — nada cortado nos PNGs dos exemplos', () => {
+  for (const [label, report] of [
+    ['grupo', reportGrupo],
+    ['dupla', reportDupla],
+  ] as const) {
+    it(`${label}: nenhum texto do card sai com reticências e o rodapé aparece inteiro`, async () => {
+      const cards = buildStoryCards(report);
+      for (const [i, card] of cards.entries()) await renderCardPng(card, { index: i, total: cards.length });
+      const drawn = contexts.flatMap((ctx) => ctx.texts.map((t) => t.text));
+      // "…" que já está no texto original (ex.: título "E os prêmios vão para…") não é corte.
+      const originals = cards.flatMap(cardTexts).join('\n');
+      expect(drawn.filter((t) => t.includes('…') && !originals.includes(t))).toEqual([]);
+      expect(drawn).toContain('a conversa não saiu do aparelho');
+    });
+  }
 });

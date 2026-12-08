@@ -149,11 +149,13 @@ export function StoryViewer({ report, onClose, initialIndex = 0 }: StoryViewerPr
         if (items.length === 0) return;
         const first = items[0]!;
         const last = items[items.length - 1]!;
-        const active = document.activeElement;
-        if (event.shiftKey && (active === first || !dialogRef.current.contains(active))) {
+        // Foco no próprio diálogo (logo ao abrir) ou fora dos controles conta como "fora": o Tab entra no story.
+        const active = document.activeElement as HTMLElement | null;
+        const inside = active !== null && items.includes(active);
+        if (event.shiftKey && (active === first || !inside)) {
           event.preventDefault();
           last.focus();
-        } else if (!event.shiftKey && (active === last || !dialogRef.current.contains(active))) {
+        } else if (!event.shiftKey && (active === last || !inside)) {
           event.preventDefault();
           first.focus();
         }
@@ -172,6 +174,15 @@ export function StoryViewer({ report, onClose, initialIndex = 0 }: StoryViewerPr
       document.body.style.overflow = previous;
     };
   }, []);
+
+  // Trocar de tela pode tirar da página o botão focado ("Ver de novo") ou desativá-lo ("Próxima tela"):
+  // o foco volta para o story em vez de cair no `body`, atrás do diálogo.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const active = document.activeElement;
+    if (dialog && (!active || active === document.body || !dialog.contains(active))) dialog.focus();
+    else if (active instanceof HTMLButtonElement && active.disabled) dialog?.focus();
+  }, [index]);
 
   function onStageClick(event: MouseEvent<HTMLDivElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -195,7 +206,9 @@ export function StoryViewer({ report, onClose, initialIndex = 0 }: StoryViewerPr
             ? 'Card compartilhado.'
             : result === 'downloaded'
               ? `Este navegador não compartilha arquivos, então o card foi baixado: ${fileName}`
-              : 'Compartilhamento cancelado.',
+              : result === 'share_failed'
+                ? `O navegador não deixou compartilhar agora, então o card foi baixado: ${fileName}`
+                : 'Compartilhamento cancelado.',
         );
       }
     } catch (error) {
@@ -247,7 +260,14 @@ export function StoryViewer({ report, onClose, initialIndex = 0 }: StoryViewerPr
           </button>
         </div>
         {/* Toque: metade esquerda volta, metade direita avança (os botões abaixo fazem o mesmo). */}
-        <div className="story-stage" data-testid="story-stage" onClick={onStageClick}>
+        <div
+          className="story-stage"
+          data-testid="story-stage"
+          role="group"
+          aria-label="Conteúdo da tela (role para ver tudo)"
+          tabIndex={0}
+          onClick={onStageClick}
+        >
           <StoryScreen key={card.id} card={card} titleId={titleId} animate={!reducedMotion} />
         </div>
         {isLast && (
