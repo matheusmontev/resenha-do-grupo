@@ -134,7 +134,7 @@ describe('erros claros no Estúdio', () => {
     expect(createWorker).not.toHaveBeenCalled();
   });
 
-  it('arquivo grande demais: recusado pelo Estúdio (acima de 100 MB) sem criar worker', () => {
+  it('arquivo grande demais: recusado pelo Estúdio (acima de 1 GB) sem criar worker', () => {
     const createWorker = vi.fn(() => new ManualWorker());
     renderApp('/estudio', createWorker);
     choose(['x'], 'enorme.zip', MAX_FILE_BYTES + 1);

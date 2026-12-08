@@ -62,7 +62,7 @@ espaçamentos, movimento, "figurinha": borda grossa + sombra dura). Datas/horas:
   progress={0..100}
   error="mensagem em pt-BR"      // usado em "error"
   fileName="conversa.txt"         // opcional, mostrado em "processing"
-  onFile={(file) => …}            // só chega arquivo .txt/.zip de 1 byte a 100 MB
+  onFile={(file) => …}            // só chega arquivo .txt/.zip de 1 byte a 1 GB (acima de 100 MB, depois de confirmar)
   onCancel={() => …}              // botão "Cancelar" em "processing"
   onRetry={() => …}               // botão "Tentar de novo" em "error" (volte para "idle")
 >

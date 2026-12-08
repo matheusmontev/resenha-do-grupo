@@ -14,8 +14,11 @@ const makeFile = (name: string, content = 'conteúdo') => new File([content], na
 
 describe('checkFile', () => {
   it('aceita .txt e .zip, sem diferenciar maiúsculas', () => {
-    expect(checkFile({ name: 'Conversa do WhatsApp com Grupo.txt', size: 10 })).toEqual({ ok: true });
-    expect(checkFile({ name: 'WhatsApp Chat - Grupo.ZIP', size: 10 })).toEqual({ ok: true });
+    expect(checkFile({ name: 'Conversa do WhatsApp com Grupo.txt', size: 10 })).toEqual({
+      ok: true,
+      large: false,
+    });
+    expect(checkFile({ name: 'WhatsApp Chat - Grupo.ZIP', size: 10 })).toEqual({ ok: true, large: false });
   });
 
   it('recusa outras extensões, arquivo vazio e arquivo grande demais', () => {
@@ -30,7 +33,7 @@ describe('checkFile', () => {
       ok: false,
       message: expect.stringMatching(/Sem mídia/),
     });
-    expect(checkFile({ name: 'limite.zip', size: MAX_FILE_BYTES })).toEqual({ ok: true });
+    expect(checkFile({ name: 'limite.zip', size: MAX_FILE_BYTES })).toEqual({ ok: true, large: true });
   });
 });
 
@@ -68,7 +71,7 @@ describe('Studio: idle', () => {
     Object.defineProperty(big, 'size', { value: MAX_FILE_BYTES + 1 });
     fireEvent.change(fileInput(), { target: { files: [big] } });
     expect(onFile).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toHaveTextContent('acima do limite de 100 MB');
+    expect(screen.getByRole('alert')).toHaveTextContent('acima do limite de 1 GB');
   });
 
   it('aceita arquivo solto (arrastar e soltar) e recusa mais de um', () => {
