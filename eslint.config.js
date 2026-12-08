@@ -6,11 +6,13 @@ import { defineConfig, globalIgnores } from 'eslint/config';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
-/** Núcleo sem DOM: roda no Web Worker e nos testes em Node (ver tsconfig.core.json). */
+/** Núcleo sem DOM: roda no Web Worker, no service worker e nos testes em Node (ver tsconfig.core.json). */
 const coreFiles = [
   'src/core/**',
   'src/worker/**',
   'src/mocks/**',
+  'src/pwa/**',
+  'src/sw.ts',
   'src/**/*.test.ts',
   'tests/**/*.ts',
   'tests/fixtures/**',
@@ -53,7 +55,7 @@ export default defineConfig([
         'error',
         ...['window', 'document', 'localStorage', 'sessionStorage', 'alert', 'HTMLElement'].map((name) => ({
           name,
-          message: 'src/core e src/worker não usam DOM (rodam no Web Worker e em Node).',
+          message: 'src/core, src/worker e src/pwa não usam DOM (rodam no Web Worker e em Node).',
         })),
         // Os tipos do JSZip trazem os tipos do Node para o programa do núcleo; o lint fecha essa brecha.
         ...[
