@@ -20,7 +20,7 @@ describe('checkFile', () => {
 
   it('recusa outras extensões, arquivo vazio e arquivo grande demais', () => {
     expect(checkFile({ name: 'foto.jpg', size: 10 }).ok).toBe(false);
-    expect(checkFile({ name: 'semextensao', size: 10 }).ok).toBe(false);
+    expect(checkFile({ name: 'semextensao', size: 10 }).ok).toBe(true);
     expect(checkFile({ name: 'conversa.txt.pdf', size: 10 }).ok).toBe(false);
     expect(checkFile({ name: 'vazio.txt', size: 0 })).toMatchObject({
       ok: false,

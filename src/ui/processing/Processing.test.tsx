@@ -66,6 +66,19 @@ describe('Estúdio → worker (pipeline real) → /relatorio', () => {
     expect(network.calls).toEqual([]);
   });
 
+  it('processa ZIP sem extensao com midia e mostra progresso', async () => {
+    renderApp('/estudio', () => new InlineWorker());
+    const bytes = await zipBytes({
+      '_chat.txt': FIXTURES.iphoneGrupo,
+      'foto.jpg': 'synthetic media',
+      'audio.opus': 'synthetic audio',
+    });
+    choose([bytes.slice().buffer], 'Conversa do WhatsApp com Grupo de Teste');
+    expect(progressbar()).toBeInTheDocument();
+    await waitFor(() => expect(window.location.pathname).toBe('/relatorio'));
+    expect(network.calls).toEqual([]);
+  });
+
   it('lê o .zip do iPhone', async () => {
     renderApp('/estudio', () => new InlineWorker());
     const bytes = await zipBytes({ '_chat.txt': FIXTURES.iphoneGrupo });
