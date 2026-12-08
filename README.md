@@ -97,18 +97,3 @@ public/            Fontes, ícones e imagens locais
 ```
 
 O núcleo, o worker e os mocks não dependem do DOM. Os horários da exportação são codificados como UTC para preservar o horário de parede e produzir resultados independentes do fuso do aparelho. Use `getUTC*` e formatação com `timeZone: 'UTC'` ao trabalhar com esses valores.
-
-## Publicação na Vercel
-
-1. Importe o repositório na Vercel usando o preset **Vite**.
-2. Use `npm run build` como comando de build e `dist` como diretório de saída.
-3. Para definir o domínio usado nas metatags de compartilhamento, configure `SITE_URL` no ambiente de build, por exemplo `https://seu-dominio.com`. Sem essa variável, o projeto usa `VERCEL_PROJECT_PRODUCTION_URL` quando disponível.
-4. Publique e confira as rotas diretas, a instalação da PWA e o funcionamento offline.
-
-O arquivo `vercel.json` já contém os rewrites das rotas, cabeçalhos de segurança e regras de cache. Em outra hospedagem estática, configure regras equivalentes e sirva o site por HTTPS para usar a PWA.
-
-## Contribuindo
-
-Consulte [AGENTS.md](AGENTS.md) para as convenções do projeto. Use conversas **sintéticas** nos testes e nunca inclua conversas reais, mesmo anonimizadas, em commits. Para testes locais, `/conversas-reais/` e arquivos `*.local.txt` são ignorados pelo Git.
-
-Mantenha o processamento local e a lista explícita de campos permitidos no link compartilhável. Textos da interface e documentação devem ser escritos em português do Brasil.
