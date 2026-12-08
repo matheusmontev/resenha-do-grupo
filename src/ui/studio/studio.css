@@ -307,3 +307,43 @@
 .large-file-actions .btn {
   flex: 1 1 auto;
 }
+
+/* Seletor fechado, arquivo ainda chegando (ex.: baixando do Google Drive no celular) */
+.dropzone-receiving {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  margin-top: var(--space-3);
+  padding: var(--space-4);
+  border: 2px solid var(--color-edge);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+}
+
+.dropzone-receiving-body p {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.dropzone-receiving-body .dropzone-receiving-title {
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+}
+
+.dropzone-spinner {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-top: 0.125rem;
+  border: 3px solid var(--color-border);
+  border-top-color: var(--color-primary);
+  border-radius: var(--radius-full);
+  animation: dropzone-spin 0.9s linear infinite;
+}
+
+@keyframes dropzone-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
