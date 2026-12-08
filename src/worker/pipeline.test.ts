@@ -4,7 +4,7 @@ import { PARSE_ERROR_MESSAGES, type ParseErrorCode } from '../core/parser/index.
 import { computeStats } from '../core/stats/index.ts';
 import type * as StatsModule from '../core/stats/index.ts';
 import { DeliveryFailure, handleRequest } from './handler.ts';
-import { isReportShape } from './reportShape.ts';
+import { isDenseList, isReportShape } from './reportShape.ts';
 import { reportDupla, reportGrupo } from '../mocks/index.ts';
 import type { Report } from '../core/types.ts';
 import { generateLargeChat } from '../../tests/fixtures/conversa-grande.ts';
@@ -35,6 +35,10 @@ vi.mock('../core/stats/index.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof StatsModule>();
   return { ...actual, computeStats: vi.fn(actual.computeStats) };
 });
+
+/** Corrompe um relatório de teste por fora dos tipos (campo apagado ou com valor de outro tipo). */
+const del = (target: object, key: string) => Reflect.deleteProperty(target, key);
+const set = (target: object, key: string, value: unknown) => Reflect.set(target, key, value);
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -236,16 +240,48 @@ describe('handleRequest (protocolo do worker)', () => {
     await expect(result).rejects.not.toThrow('segredo');
   });
 
-  it('se o envio do done falhar (ex.: DataCloneError), responde error', async () => {
+  it('se o envio do done falhar (ex.: DataCloneError), responde result_undelivered (ciclo 3, achado 3)', async () => {
     const posted: WorkerResponse[] = [];
     await handleRequest(
       { type: 'start', jobId: 1, file: namedBlob([FIXTURES.duplaAndroid], 'd.txt') },
       (m) => {
-        if (m.type === 'done') throw new Error('DataCloneError');
+        if (m.type === 'done') throw new DOMException('não clonável', 'DataCloneError');
         posted.push(m);
       },
     );
-    expect(posted.at(-1)).toMatchObject({ type: 'error', jobId: 1, error: { code: 'unexpected' } });
+    expect(posted.at(-1)).toEqual({
+      type: 'error',
+      jobId: 1,
+      error: { code: 'result_undelivered', message: PROCESS_ERROR_MESSAGES.result_undelivered },
+    });
+    // O resultado ficou pronto: a mensagem não culpa o arquivo nem manda exportar de novo.
+    expect(PROCESS_ERROR_MESSAGES.result_undelivered).not.toMatch(/export/i);
+    expect(PROCESS_ERROR_MESSAGES.result_undelivered).toContain('Tentar de novo');
+    expect(readWorkerResponse(posted.at(-1), 1).kind).toBe('ok');
+  });
+
+  it('falha ao enviar um progress continua sendo erro do processamento (não result_undelivered)', async () => {
+    const posted: WorkerResponse[] = [];
+    await handleRequest(
+      { type: 'start', jobId: 1, file: namedBlob([FIXTURES.duplaAndroid], 'd.txt') },
+      (m) => {
+        if (m.type === 'progress') throw new Error('falhou');
+        posted.push(m);
+      },
+    );
+    expect(posted).toEqual([
+      { type: 'error', jobId: 1, error: { code: 'unexpected', message: PROCESS_ERROR_MESSAGES.unexpected } },
+    ]);
+  });
+
+  it('se o done e o error de entrega falharem, rejeita com DeliveryFailure', async () => {
+    const result = handleRequest(
+      { type: 'start', jobId: 1, file: namedBlob([FIXTURES.duplaAndroid], 'd.txt') },
+      (m) => {
+        if (m.type !== 'progress') throw new Error('falhou');
+      },
+    );
+    await expect(result).rejects.toBeInstanceOf(DeliveryFailure);
   });
 });
 
@@ -260,11 +296,36 @@ describe('readWorkerResponse (contrato completo, achados 1–3 do ciclo 2)', () 
       'invalid',
     ],
     ['progress com NaN', { type: 'progress', jobId: 1, stage: 'parsing', percent: Number.NaN }, 'invalid'],
+    ['progress com 0', { type: 'progress', jobId: 1, stage: 'reading', percent: 0 }, 'ok'],
+    ['progress com 99', { type: 'progress', jobId: 1, stage: 'trophies', percent: 99 }, 'ok'],
+    [
+      'progress com 100 (ciclo 3)',
+      { type: 'progress', jobId: 1, stage: 'trophies', percent: 100 },
+      'invalid',
+    ],
+    ['progress com 180', { type: 'progress', jobId: 1, stage: 'trophies', percent: 180 }, 'invalid'],
+    ['progress negativo', { type: 'progress', jobId: 1, stage: 'reading', percent: -1 }, 'invalid'],
+    ['progress fracionário', { type: 'progress', jobId: 1, stage: 'parsing', percent: 10.5 }, 'invalid'],
+    ['progress em texto', { type: 'progress', jobId: 1, stage: 'parsing', percent: '50' }, 'invalid'],
+    [
+      'progress infinito',
+      { type: 'progress', jobId: 1, stage: 'parsing', percent: Number.POSITIVE_INFINITY },
+      'invalid',
+    ],
+    ['progress sem percent', { type: 'progress', jobId: 1, stage: 'parsing' }, 'invalid'],
     ['done completo', good, 'ok'],
     ['done com avisos', { ...good, warnings: ['aviso'] }, 'ok'],
     ['done SEM warnings (vale [])', { type: 'done', jobId: 1, report: reportGrupo }, 'ok'],
     ['done com warnings que não são texto', { ...good, warnings: [1] }, 'invalid'],
     ['done com warnings que não é lista', { ...good, warnings: 'aviso' }, 'invalid'],
+    // eslint-disable-next-line no-sparse-arrays
+    ['done com warnings esparso (ciclo 3)', { ...good, warnings: ['a', , 'b'] }, 'invalid'],
+    ['done com warnings só de buracos', { ...good, warnings: new Array(2) }, 'invalid'],
+    [
+      'error de entrega do resultado',
+      { type: 'error', jobId: 1, error: { code: 'result_undelivered', message: 'm' } },
+      'ok',
+    ],
     ['done sem report', { type: 'done', jobId: 1, warnings: [] }, 'invalid'],
     ['done com report incompleto', { ...good, report: { stats: {} } }, 'invalid'],
     ['error válido', { type: 'error', jobId: 1, error: { code: 'empty', message: 'm' } }, 'ok'],
@@ -326,7 +387,14 @@ describe('isReportShape', () => {
   });
 
   const broken: [string, (r: Report) => void][] = [
-    ['stats.people com 1 pessoa', (r) => r.stats.people.splice(1)],
+    [
+      // Sem o perfil extra: quem recusa é a regra de 2 pessoas, não a contagem de perfis (Testador, ciclo 2).
+      'stats.people com 1 pessoa (e 1 perfil)',
+      (r) => {
+        r.stats.people.splice(1);
+        r.profiles.splice(1);
+      },
+    ],
     ['pessoa sem byHour de 24', (r) => r.stats.people[0]!.byHour.pop()],
     ['heatmap com linha curta', (r) => r.stats.heatmap[3]!.pop()],
     ['total não finito', (r) => (r.stats.totals.messages = Number.POSITIVE_INFINITY)],
@@ -352,6 +420,115 @@ describe('isReportShape', () => {
     expect(isReportShape(copy)).toBe(false);
   });
 
+  /**
+   * Uma corrupção por checagem de campo (Testador, ciclo 2): cada uma só é recusada pela própria checagem,
+   * então remover qualquer checagem faz o teste falhar.
+   */
+  const fields: [string, (r: Report) => void][] = [
+    ['byWeekday da conversa com 6', (r) => r.stats.byWeekday.pop()],
+    ['byWeekday da pessoa com 6', (r) => r.stats.people[0]!.byWeekday.pop()],
+    [
+      'nome vazio (perfil igual)',
+      (r) => {
+        r.stats.people[0]!.name = '';
+        r.profiles[0]!.name = '';
+      },
+    ],
+    ['troféu sem value', (r) => del(r.trophies[0]!, 'value')],
+    ['coWinners texto', (r) => set(r.trophies[0]!, 'coWinners', 'Ana')],
+    ['coWinners com não-texto', (r) => set(r.trophies[0]!, 'coWinners', [1])],
+    ['highlight sem value', (r) => del(r.profiles[0]!.highlights[0]!, 'value')],
+    ['trophyIds texto', (r) => set(r.profiles[0]!, 'trophyIds', 'x')],
+    ['replyPairs sem count', (r) => del(r.stats.replyPairs[0]!, 'count')],
+    ['replyPairs sem from', (r) => del(r.stats.replyPairs[0]!, 'from')],
+    ['busiestDay sem date', (r) => del(r.stats.busiestDay, 'date')],
+    ['busiestDay sem count', (r) => del(r.stats.busiestDay, 'count')],
+    ['longestStreak sem days', (r) => del(r.stats.longestStreak, 'days')],
+    ['longestSilence sem hours', (r) => del(r.stats.longestSilence, 'hours')],
+    ['range sem days', (r) => del(r.stats.range, 'days')],
+    ['isGroup texto', (r) => set(r.stats, 'isGroup', 'sim')],
+    ['pessoa sem topWords', (r) => del(r.stats.people[0]!, 'topWords')],
+    ['pessoa sem media.audio', (r) => del(r.stats.people[0]!.media, 'audio')],
+    ['pessoa com lastMessageAt texto', (r) => set(r.stats.people[0]!, 'lastMessageAt', '1')],
+    ['events sem joined', (r) => del(r.stats.events, 'joined')],
+    ['title número', (r) => set(r.stats, 'title', 1)],
+    ['topEmojis sem count', (r) => del(r.stats.topEmojis[0]!, 'count')],
+    ['topEmojis sem key', (r) => del(r.stats.topEmojis[0]!, 'key')],
+    ['topWords que não é lista', (r) => set(r.stats, 'topWords', {})],
+    ['byMonth com count texto', (r) => set(r.stats.byMonth[0]!, 'count', '3')],
+    ['perfil sem trophyIds', (r) => del(r.profiles[0]!, 'trophyIds')],
+    ['report sem stats', (r) => del(r, 'stats')],
+  ];
+
+  it.each(fields)('recusa (um campo por vez): %s', (_label, breakIt) => {
+    const copy = structuredClone(reportGrupo);
+    expect(isReportShape(copy)).toBe(true);
+    breakIt(copy);
+    expect(isReportShape(copy)).toBe(false);
+  });
+
+  /**
+   * Listas ESPARSAS (QA, ciclo 3): o tamanho está certo, mas falta posição. `every` pula buracos e
+   * `structuredClone`/`postMessage` os preservam, então cada índice precisa ser conferido.
+   */
+  const sparse: [string, (r: Report) => void][] = [
+    [
+      'stats.people e profiles com buraco',
+      (r) => {
+        del(r.stats.people, '1');
+        del(r.profiles, '1');
+      },
+    ],
+    [
+      'stats.people e profiles só com buracos',
+      (r) => {
+        set(r.stats, 'people', new Array(r.stats.people.length));
+        set(r, 'profiles', new Array(r.profiles.length));
+      },
+    ],
+    ['profiles com buraco', (r) => del(r.profiles, '1')],
+    ['trophies com buraco', (r) => del(r.trophies, '0')],
+    ['trophies só com buracos', (r) => set(r, 'trophies', new Array(r.trophies.length))],
+    ['byHour da pessoa só com buracos', (r) => set(r.stats.people[0]!, 'byHour', new Array(24))],
+    ['byWeekday da pessoa só com buracos', (r) => set(r.stats.people[0]!, 'byWeekday', new Array(7))],
+    ['byWeekday da conversa com buraco', (r) => del(r.stats.byWeekday, '3')],
+    ['heatmap só com buracos', (r) => set(r.stats, 'heatmap', new Array(7))],
+    ['linha do heatmap só com buracos', (r) => set(r.stats.heatmap, '3', new Array(24))],
+    ['linha do heatmap com buraco', (r) => del(r.stats.heatmap[3]!, '12')],
+    ['byMonth com buraco', (r) => del(r.stats.byMonth, '0')],
+    ['topEmojis com buraco', (r) => del(r.stats.topEmojis, '0')],
+    ['topWords com buraco', (r) => del(r.stats.topWords, '0')],
+    ['topEmojis da pessoa com buraco', (r) => del(r.stats.people[0]!.topEmojis, '0')],
+    ['replyPairs com buraco', (r) => del(r.stats.replyPairs, '0')],
+    ['highlights com buraco', (r) => del(r.profiles[0]!.highlights, '0')],
+    ['trophyIds com buraco', (r) => del(r.profiles[0]!.trophyIds, '0')],
+    ['coWinners só com buracos', (r) => set(r.trophies[0]!, 'coWinners', new Array(1))],
+  ];
+
+  it.each(sparse)('recusa lista esparsa: %s', (_label, breakIt) => {
+    const copy = structuredClone(reportGrupo);
+    expect(isReportShape(copy)).toBe(true);
+    breakIt(copy);
+    expect(isReportShape(copy)).toBe(false);
+    // O buraco sobrevive à cópia estruturada (é o que o postMessage do worker faz).
+    expect(isReportShape(structuredClone(copy))).toBe(false);
+    expect(readWorkerResponse({ type: 'done', jobId: 1, report: copy, warnings: [] }, 1).kind).toBe(
+      'invalid',
+    );
+  });
+
+  it('isDenseList confere cada índice, inclusive buracos e tamanho fixo', () => {
+    const ok = (v: unknown) => typeof v === 'number';
+    expect(isDenseList([1, 2, 3], ok)).toBe(true);
+    expect(isDenseList([], ok)).toBe(true);
+    // eslint-disable-next-line no-sparse-arrays
+    expect(isDenseList([1, , 3], ok)).toBe(false);
+    expect(isDenseList(new Array(3), () => true)).toBe(false);
+    expect(isDenseList([1, 2], ok, 3)).toBe(false);
+    expect(isDenseList([1, undefined, 3], ok)).toBe(false);
+    expect(isDenseList({ length: 0 }, ok)).toBe(false);
+  });
+
   it.each([null, undefined, 1, 'x', [], {}, { stats: {} }])('recusa %j', (value) => {
     expect(isReportShape(value)).toBe(false);
   });
@@ -367,6 +544,15 @@ describe('progressReporter (sugestão do Testador: M9/M10)', () => {
     const [start, end] = STAGE_RANGES.parsing;
     expect(percents.every((p) => p >= start && p <= end)).toBe(true);
     expect(percents.at(-1)).toBe(end);
+  });
+
+  it('NaN como primeira fração vale o início da etapa (não o fim)', () => {
+    const updates: ProgressUpdate[] = [];
+    const report = progressReporter((u) => updates.push(u));
+    report('parsing', Number.NaN);
+    expect(updates).toEqual([{ stage: 'parsing', percent: STAGE_RANGES.parsing[0] }]);
+    report('stats', Number.POSITIVE_INFINITY);
+    expect(updates.at(-1)).toEqual({ stage: 'stats', percent: STAGE_RANGES.stats[0] });
   });
 
   it('não repete a mesma etapa e percentual', () => {

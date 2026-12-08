@@ -13,7 +13,7 @@
  */
 import { PARSE_ERROR_MESSAGES, type ParseErrorCode } from '../core/parser/errors.ts';
 import type { Report } from '../core/types.ts';
-import { isReportShape } from './reportShape.ts';
+import { isDenseList, isReportShape } from './reportShape.ts';
 
 /** Etapas do processamento, na ordem em que acontecem. */
 export type ProcessingStage = 'reading' | 'parsing' | 'stats' | 'trophies';
@@ -36,6 +36,8 @@ export const STAGE_RANGES: Readonly<Record<ProcessingStage, readonly [number, nu
  * - os do leitor/parser (`ParseErrorCode`);
  * - `invalid_chat`: o motor de estatísticas recusou a conversa (dado incoerente que passou pelo parser);
  * - `file_unreadable`: o navegador não conseguiu ler os bytes do arquivo local (movido, apagado, só na nuvem);
+ * - `result_undelivered`: a resenha ficou pronta, mas o worker não conseguiu entregá-la à tela (o envio do
+ *   `done` falhou). Não é defeito do arquivo: a mensagem não manda exportar de novo;
  * - `unexpected`: qualquer outro erro dentro do worker.
  * Gerados só pela UI (nunca enviados pelo worker):
  * - `worker_failed`: o worker não abriu (antes de qualquer resposta válida);
@@ -47,6 +49,7 @@ export type ProcessErrorCode =
   | ParseErrorCode
   | 'invalid_chat'
   | 'file_unreadable'
+  | 'result_undelivered'
   | 'unexpected'
   | 'worker_failed'
   | 'invalid_response'
@@ -65,6 +68,8 @@ export const PROCESS_ERROR_MESSAGES: Readonly<Record<Exclude<ProcessErrorCode, P
     'Achamos algo estranho no meio dessa conversa e não deu para montar a resenha. Exporte a conversa de novo pelo WhatsApp (Mais opções → Exportar conversa → Sem mídia) e envie o arquivo novo.',
   file_unreadable:
     'Não conseguimos abrir esse arquivo no seu aparelho: ele pode ter sido movido, apagado ou ainda estar só na nuvem. Baixe ou copie a exportação para o aparelho, escolha o arquivo de novo e tente outra vez.',
+  result_undelivered:
+    'A resenha ficou pronta, mas não conseguimos mostrá-la na tela. Toque em "Tentar de novo" e escolha o mesmo arquivo; se continuar, recarregue a página e tente outra vez.',
   unexpected:
     'Algo deu errado ao montar a resenha. Tente de novo; se continuar, exporte a conversa outra vez pelo WhatsApp e envie o arquivo novo.',
   worker_failed:
@@ -79,6 +84,8 @@ export const PROCESS_ERROR_MESSAGES: Readonly<Record<Exclude<ProcessErrorCode, P
 
 /** Máximo de avisos da leitura repassados à UI, e de caracteres em cada um (os avisos são do parser). */
 export const MAX_WARNINGS = 5;
+/** Maior `percent` de uma mensagem `progress` (o 100% é o `done`). */
+export const MAX_PROGRESS_PERCENT = 99;
 export const MAX_WARNING_LENGTH = 300;
 
 /**
@@ -160,6 +167,7 @@ const WORKER_ERROR_CODES: ReadonlySet<string> = new Set<ProcessErrorCode>([
   ...(Object.keys(PARSE_ERROR_MESSAGES) as ParseErrorCode[]),
   'invalid_chat',
   'file_unreadable',
+  'result_undelivered',
   'unexpected',
 ]);
 
@@ -187,7 +195,8 @@ export type ReadResponse =
 
 /**
  * Lê uma mensagem recebida do worker para o job `jobId`, conferindo o contrato inteiro:
- * - `progress`: etapa conhecida e `percent` finito;
+ * - `progress`: etapa conhecida e `percent` inteiro de 0 a 99 (o 100 só existe com o `done`; um valor fora
+ *   disso é resposta fora do contrato, não um progresso a ser limitado, e não renova o watchdog);
  * - `done`: `Report` com a forma completa (`isReportShape`); `warnings` ausente vale `[]`, presente precisa
  *   ser lista de textos (é normalizada com `sanitizeWarnings`);
  * - `error`: código que o worker pode enviar e mensagem não vazia.
@@ -197,20 +206,26 @@ export function readWorkerResponse(value: unknown, jobId: number): ReadResponse 
   switch (value.type) {
     case 'progress':
       if (
-        typeof value.percent === 'number' &&
-        Number.isFinite(value.percent) &&
+        Number.isInteger(value.percent) &&
+        (value.percent as number) >= 0 &&
+        (value.percent as number) <= MAX_PROGRESS_PERCENT &&
         PROCESSING_STAGES.includes(value.stage as ProcessingStage)
       ) {
         return {
           kind: 'ok',
-          message: { type: 'progress', jobId, stage: value.stage as ProcessingStage, percent: value.percent },
+          message: {
+            type: 'progress',
+            jobId,
+            stage: value.stage as ProcessingStage,
+            percent: value.percent as number,
+          },
         };
       }
       return { kind: 'invalid' };
     case 'done': {
       const warnings = value.warnings === undefined ? [] : value.warnings;
-      if (!Array.isArray(warnings) || !warnings.every((w) => typeof w === 'string'))
-        return { kind: 'invalid' };
+      // `isDenseList` confere cada índice: `every` pularia buracos de uma lista esparsa.
+      if (!isDenseList(warnings, (w) => typeof w === 'string')) return { kind: 'invalid' };
       if (!isReportShape(value.report)) return { kind: 'invalid' };
       return {
         kind: 'ok',

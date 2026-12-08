@@ -8,11 +8,13 @@
  * share target da T9) ou quando o `App` desmonta. Como o estado vive no `App` (que nunca desmonta enquanto a
  * página está aberta), nenhum worker escreve em componente desmontado.
  *
- * Progresso: as mensagens do worker vão no máximo a 99%; 100% só existe quando o `done` chega (e aí o estado
- * já volta para `idle` e o resultado é entregue).
+ * Progresso: as mensagens do worker são inteiros de 0 a 99 (`readWorkerResponse` recusa qualquer outro valor,
+ * inclusive 100, como resposta fora do contrato); 100% só existe quando o `done` chega (e aí o estado já volta
+ * para `idle` e o resultado é entregue).
  *
  * Watchdog: se o worker não mandar a 1ª mensagem em `startMs`, ou ficar `idleMs` sem mandar nada depois
- * disso, o job vira erro `worker_timeout` (o worker é encerrado). Cada mensagem válida reinicia o prazo.
+ * disso, o job vira erro `worker_timeout` (o worker é encerrado). Só mensagem VÁLIDA do job atual reinicia o
+ * prazo: a de outro job é ignorada e a fora do contrato encerra o job na hora, antes de mexer no relógio.
  * O prazo de inatividade é longo de propósito: as estatísticas de uma conversa enorme rodam sem mandar
  * progresso (1 milhão de mensagens leva ~11 s num computador; num celular, bem mais).
  */
@@ -102,11 +104,6 @@ const uiError = (
   message: PROCESS_ERROR_MESSAGES[code],
 });
 
-/** Progresso vindo do worker: inteiro de 0 a 99 (o 100 é o `done`). */
-function clampPercent(value: number): number {
-  return Math.min(99, Math.max(0, Math.round(value)));
-}
-
 export function useChatProcessor({
   onResult,
   createWorker = createChatWorker,
@@ -182,8 +179,8 @@ export function useChatProcessor({
         const read = readWorkerResponse(event.data, jobId);
         // Sem jobId ou de outro job: não mexe em nada (nem no watchdog nem em `answered`).
         if (read.kind === 'ignore') return;
-        // Do job atual mas fora do contrato (ex.: relatório incompleto): erro imediato, nada é publicado e a
-        // resenha anterior continua intacta.
+        // Do job atual mas fora do contrato (ex.: relatório incompleto ou esparso, progresso 100): erro imediato,
+        // sem renovar o watchdog; nada é publicado e a resenha anterior continua intacta.
         if (read.kind === 'invalid') {
           fail(uiError('invalid_response'));
           return;
@@ -193,11 +190,9 @@ export function useChatProcessor({
         switch (message.type) {
           case 'progress': {
             arm(timeoutsRef.current.idleMs);
-            const { stage, percent } = message;
+            const { stage, percent } = message; // inteiro de 0 a 99, já conferido
             setState((s) =>
-              s.status === 'processing'
-                ? { ...s, stage, progress: Math.max(s.progress, clampPercent(percent)) }
-                : s,
+              s.status === 'processing' ? { ...s, stage, progress: Math.max(s.progress, percent) } : s,
             );
             break;
           }

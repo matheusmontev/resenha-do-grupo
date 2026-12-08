@@ -13,11 +13,28 @@ type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isStr = (v: unknown): v is string => typeof v === 'string';
-const isNumList = (v: unknown, length?: number): boolean =>
-  Array.isArray(v) && (length === undefined || v.length === length) && v.every(isNum);
-const isStrList = (v: unknown): boolean => Array.isArray(v) && v.every(isStr);
+/**
+ * Lista DENSA: confere cada índice de 0 a `length - 1`, um por um, e recusa posição ausente.
+ * `every`, `some`, `forEach` e `filter` pulam buracos de listas esparsas (`[a, , b]`, `new Array(24)`), e o
+ * `postMessage` preserva esses buracos; um buraco quebraria a tela. Por isso nenhuma lista é conferida com
+ * eles aqui.
+ */
+export function isDenseList(
+  v: unknown,
+  ok: (item: unknown, index: number) => boolean,
+  length?: number,
+): v is unknown[] {
+  if (!Array.isArray(v) || (length !== undefined && v.length !== length)) return false;
+  for (let i = 0; i < v.length; i++) {
+    if (!Object.prototype.hasOwnProperty.call(v, i) || !ok(v[i], i)) return false;
+  }
+  return true;
+}
+
+const isNumList = (v: unknown, length?: number): boolean => isDenseList(v, isNum, length);
+const isStrList = (v: unknown): boolean => isDenseList(v, isStr);
 const isCountList = (v: unknown): boolean =>
-  Array.isArray(v) && v.every((c) => isRec(c) && isStr(c.key) && isNum(c.count));
+  isDenseList(v, (c) => isRec(c) && isStr(c.key) && isNum(c.count));
 const hasNums = (v: unknown, keys: readonly string[]): v is Rec => isRec(v) && keys.every((k) => isNum(v[k]));
 const hasStrs = (v: unknown, keys: readonly string[]): v is Rec => isRec(v) && keys.every((k) => isStr(v[k]));
 
@@ -86,7 +103,7 @@ function isPair(v: unknown): boolean {
   );
 }
 
-function isStats(s: unknown): s is Rec & { people: Rec[] } {
+function isStats(s: unknown): s is Rec & { people: unknown[] } {
   return (
     isRec(s) &&
     s.schemaVersion === 1 &&
@@ -94,14 +111,11 @@ function isStats(s: unknown): s is Rec & { people: Rec[] } {
     (s.title === undefined || isStr(s.title)) &&
     hasNums(s.range, ['start', 'end', 'days']) &&
     hasNums(s.totals, TOTALS) &&
-    Array.isArray(s.people) &&
+    isDenseList(s.people, isPerson) &&
     s.people.length >= 2 &&
-    s.people.every(isPerson) &&
     isCountList(s.byMonth) &&
     isNumList(s.byWeekday, 7) &&
-    Array.isArray(s.heatmap) &&
-    s.heatmap.length === 7 &&
-    s.heatmap.every((row) => isNumList(row, 24)) &&
+    isDenseList(s.heatmap, (row) => isNumList(row, 24), 7) &&
     isCountList(s.topWords) &&
     isCountList(s.topEmojis) &&
     isRec(s.busiestDay) &&
@@ -110,8 +124,7 @@ function isStats(s: unknown): s is Rec & { people: Rec[] } {
     hasStrs(s.longestStreak, ['start', 'end']) &&
     isNum(s.longestStreak.days) &&
     hasNums(s.longestSilence, ['start', 'end', 'hours']) &&
-    Array.isArray(s.replyPairs) &&
-    s.replyPairs.every((r) => hasStrs(r, ['from', 'to']) && isNum(r.count)) &&
+    isDenseList(s.replyPairs, (r) => hasStrs(r, ['from', 'to']) && isNum(r.count)) &&
     hasNums(s.events, EVENTS) &&
     (s.pair === undefined || isPair(s.pair))
   );
@@ -130,8 +143,7 @@ function isProfile(p: unknown, name: unknown): boolean {
     isRec(p) &&
     p.name === name &&
     hasStrs(p.archetype, ['id', 'emoji', 'title', 'description']) &&
-    Array.isArray(p.highlights) &&
-    p.highlights.every((h) => hasStrs(h, ['label', 'value'])) &&
+    isDenseList(p.highlights, (h) => hasStrs(h, ['label', 'value'])) &&
     isStrList(p.trophyIds)
   );
 }
@@ -140,13 +152,11 @@ function isProfile(p: unknown, name: unknown): boolean {
 export function isReportShape(value: unknown): value is Report {
   try {
     if (!isRec(value) || !isStats(value.stats)) return false;
-    const people = value.stats.people;
+    const people = value.stats.people as Rec[];
     return (
-      Array.isArray(value.trophies) &&
-      value.trophies.every(isTrophy) &&
-      Array.isArray(value.profiles) &&
-      value.profiles.length === people.length &&
-      value.profiles.every((p, i) => isProfile(p, people[i]?.name))
+      isDenseList(value.trophies, isTrophy) &&
+      isDenseList(value.profiles, (p, i) => isProfile(p, people[i]?.name)) &&
+      value.profiles.length === people.length
     );
   } catch {
     return false;

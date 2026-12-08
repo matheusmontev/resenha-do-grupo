@@ -97,16 +97,16 @@ describe('legenda e 100% (achados 3 e 4)', () => {
     renderApp('/estudio', () => new ManualWorker());
     choose(['x'], 'conversa.txt');
     const worker = current();
-    act(() => worker.emit({ type: 'progress', jobId: worker.jobId, stage: 'trophies', percent: 100 }));
+    act(() => worker.emit({ type: 'progress', jobId: worker.jobId, stage: 'trophies', percent: 99 }));
     expect(progressbar()).toHaveAttribute('aria-valuenow', '99');
     act(() =>
       worker.emit({
         type: 'error',
         jobId: worker.jobId,
-        error: { code: 'unexpected', message: PROCESS_ERROR_MESSAGES.unexpected },
+        error: { code: 'result_undelivered', message: PROCESS_ERROR_MESSAGES.result_undelivered },
       }),
     );
-    expect(alert()).toHaveTextContent(PROCESS_ERROR_MESSAGES.unexpected);
+    expect(alert()).toHaveTextContent(PROCESS_ERROR_MESSAGES.result_undelivered);
   });
 });
 

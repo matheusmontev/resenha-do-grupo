@@ -34,12 +34,13 @@ espaçamentos, movimento, "figurinha": borda grossa + sombra dura). Datas/horas:
 - O worker é encerrado (`terminate`) ao cancelar, ao terminar, ao falhar, ao começar outro arquivo
   (`processor.start` direto também vale) e quando o `App` desmonta. Cada processamento tem um `jobId`;
   mensagens de outro job são descartadas.
-- A barra vai até 99% com o progresso do worker; 100% só com o resultado. A legenda segue a etapa real
+- A barra vai até 99% com o progresso do worker; 100% só com o resultado (um `progress` com 100 ou mais é
+  resposta fora do contrato e vira `invalid_response` na hora). A legenda segue a etapa real
   (`stage`, `studio/stageLabels.ts`).
 - Watchdog: sem a 1ª mensagem em 20 s, ou sem nenhuma mensagem por 180 s, vira erro `worker_timeout`
   (com "Tentar de novo"). Falha do worker antes de responder = `worker_failed`; depois = `worker_interrupted`.
 - Mensagens do worker passam por `readWorkerResponse`: de outro job ou sem `jobId` são ignoradas (não contam
-  como resposta nem renovam o watchdog); do job atual mas fora do contrato (ex.: `Report` incompleto) viram
+  como resposta nem renovam o watchdog); do job atual mas fora do contrato (ex.: `Report` incompleto ou com lista esparsa) viram
   erro imediato `invalid_response`, sem trocar a resenha que já estava aberta.
 - Se um arquivo novo falhar, a resenha anterior continua em memória e o Estúdio oferece "Ver a resenha
   anterior". O clique simples nesse link limpa o erro; Ctrl/⌘/Shift/Alt+clique e botão do meio mantêm o

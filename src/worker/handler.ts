@@ -2,7 +2,7 @@
  * Atende um pedido do worker: roda o pipeline e responde com `progress`, depois `done` ou `error`.
  * Separado do `worker.ts` para ser testado em Node e reaproveitado pelo worker falso dos testes de UI.
  */
-import { processExport, toProcessError } from './pipeline.ts';
+import { processExport, toProcessError, type ProcessResult } from './pipeline.ts';
 import {
   PROCESS_ERROR_MESSAGES,
   isWorkerRequest,
@@ -34,8 +34,9 @@ function deliverError(post: Post, jobId: number, error: ProcessError): void {
 }
 
 /**
- * Processa um pedido. Todo erro do processamento (e a falha ao enviar `progress`/`done`) vira uma mensagem
- * `error`. Pedido fora do formato com `jobId` reconhecível recebe `error` (`unexpected`); sem `jobId`, é
+ * Processa um pedido. Todo erro do processamento (inclusive a falha ao enviar um `progress`) vira uma
+ * mensagem `error` com o código do erro; a falha ao enviar o `done` vira `result_undelivered` (a resenha
+ * ficou pronta, só não chegou à tela). Pedido fora do formato com `jobId` reconhecível recebe `error` (`unexpected`); sem `jobId`, é
  * ignorado (não há a quem responder). Só rejeita com `DeliveryFailure`, quando nem o `error` pôde ser enviado.
  */
 export async function handleRequest(request: unknown, post: Post): Promise<void> {
@@ -47,12 +48,22 @@ export async function handleRequest(request: unknown, post: Post): Promise<void>
     return;
   }
   const { jobId, file } = request;
+  let result: ProcessResult;
   try {
-    const { report, warnings } = await processExport(file, {
+    result = await processExport(file, {
       onProgress: ({ stage, percent }) => post({ type: 'progress', jobId, stage, percent }),
     });
-    post({ type: 'done', jobId, report, warnings });
   } catch (error) {
     deliverError(post, jobId, toProcessError(error));
+    return;
+  }
+  try {
+    post({ type: 'done', jobId, report: result.report, warnings: result.warnings });
+  } catch {
+    // A resenha ficou pronta; só a entrega falhou (ex.: `DataCloneError`). Não é defeito do arquivo.
+    deliverError(post, jobId, {
+      code: 'result_undelivered',
+      message: PROCESS_ERROR_MESSAGES.result_undelivered,
+    });
   }
 }

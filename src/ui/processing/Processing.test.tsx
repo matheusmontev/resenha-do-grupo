@@ -186,9 +186,12 @@ describe('progresso, cancelamento e mensagens antigas', () => {
     expect(progressbar()).toHaveAttribute('aria-valuenow', '42');
     act(() => worker.emit({ type: 'progress', jobId: worker.jobId, stage: 'parsing', percent: 30 }));
     expect(progressbar()).toHaveAttribute('aria-valuenow', '42');
-    act(() => worker.emit({ type: 'progress', jobId: worker.jobId, stage: 'stats', percent: 180 }));
-    // 100% só com o `done`: até lá, no máximo 99%.
+    act(() => worker.emit({ type: 'progress', jobId: worker.jobId, stage: 'stats', percent: 99 }));
     expect(progressbar()).toHaveAttribute('aria-valuenow', '99');
+    // 100% só com o `done`: um progresso acima de 99 é resposta fora do contrato (ciclo 3), não é limitado.
+    act(() => worker.emit({ type: 'progress', jobId: worker.jobId, stage: 'stats', percent: 180 }));
+    expect(screen.getByRole('alert')).toHaveTextContent(PROCESS_ERROR_MESSAGES.invalid_response);
+    expect(worker.terminated).toBe(true);
   });
 
   it('cancelar encerra o worker e volta ao início; respostas atrasadas são ignoradas', () => {

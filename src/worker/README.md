@@ -33,9 +33,13 @@ A UI lê cada mensagem com `readWorkerResponse(mensagem, jobId)`, que confere o 
 
 - sem `jobId` reconhecível ou de outro job → **ignorada** (não mexe no estado, no watchdog nem em "o worker
   já respondeu");
-- do job atual mas fora do contrato (etapa desconhecida, `percent` não finito, `Report` incompleto segundo
-  `isReportShape`, `warnings` que não é lista de textos, `error` com código desconhecido ou mensagem vazia)
-  → **erro imediato** `invalid_response`; nada é publicado e a última resenha válida continua;
+- do job atual mas fora do contrato (etapa desconhecida, `percent` que não é inteiro de 0 a 99 — inclusive
+  100 —, `Report` incompleto segundo `isReportShape`, `warnings` que não é lista de textos, `error` com código
+  desconhecido ou mensagem vazia) → **erro imediato** `invalid_response`, antes de mexer no watchdog; nada é
+  publicado e a última resenha válida continua;
+- toda lista (do `Report` e `warnings`) é conferida índice por índice com `isDenseList`: uma lista esparsa
+  (`[a, , b]`, `new Array(24)`) tem o tamanho certo mas posição ausente, `every` pula o buraco e o
+  `postMessage` o preserva, então ela é recusada como fora do contrato;
 - `warnings` ausente vale `[]`; presente é limpo e limitado (`sanitizeWarnings`).
 
 Faixas de `percent`: leitura 0–15, parser 15–75 (progresso real do `parseChat`), estatísticas 75–92,
@@ -49,7 +53,9 @@ Códigos de erro: os do parser (`empty`, `too_large`, `invalid_zip`, `zip_withou
 `unsupported_language`, `too_few_participants`, com a mensagem de `PARSE_ERROR_MESSAGES`), `invalid_chat`
 (o motor de estatísticas recusou a conversa; a mensagem original não vai para a UI porque pode citar a
 conversa), `file_unreadable` (o navegador não leu os bytes do arquivo local: `NotReadableError` e afins; a
-mensagem pede outra cópia local, não nova exportação) e `unexpected` (qualquer outro erro, mensagem genérica,
+mensagem pede outra cópia local, não nova exportação), `result_undelivered` (a resenha ficou pronta, mas o
+envio do `done` falhou, ex.: `DataCloneError`; a mensagem pede "Tentar de novo" e não culpa o arquivo) e
+`unexpected` (qualquer outro erro, mensagem genérica,
 sem stack). Gerados só pela UI: `worker_failed` (o worker não abriu, antes de qualquer resposta válida),
 `invalid_response` (resposta do job atual fora do contrato),
 `worker_interrupted` (caiu ou a resposta não chegou depois de começar) e `worker_timeout` (watchdog).
