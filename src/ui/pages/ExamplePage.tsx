@@ -2,6 +2,7 @@ import type { Report } from '../../core/types.ts';
 import { useDocumentTitle } from '../layout/useDocumentTitle.ts';
 import { ReportView } from '../report/ReportView.tsx';
 import { Link } from '../router/Link.tsx';
+import { StoryButton } from '../story/StoryButton.tsx';
 import './pages.css';
 
 export interface ExamplePageProps {
@@ -36,6 +37,9 @@ export function ExamplePage({ variant, report }: ExamplePageProps) {
           </Link>
         </nav>
       </aside>
+      <div className="story-launch">
+        <StoryButton report={report} />
+      </div>
       <ReportView report={report} />
       <section className="example-cta sticker" aria-labelledby="example-cta-title">
         <h2 id="example-cta-title">Agora com a sua conversa</h2>

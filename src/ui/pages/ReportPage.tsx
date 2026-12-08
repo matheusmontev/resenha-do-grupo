@@ -2,6 +2,7 @@ import type { Report } from '../../core/types.ts';
 import { useDocumentTitle } from '../layout/useDocumentTitle.ts';
 import { ReportView } from '../report/ReportView.tsx';
 import { Link } from '../router/Link.tsx';
+import { StoryButton } from '../story/StoryButton.tsx';
 import './pages.css';
 
 export interface ReportPageProps {
@@ -59,6 +60,9 @@ export function ReportPage({ report, warnings = [] }: ReportPageProps) {
           </p>
         </aside>
       )}
+      <div className="story-launch">
+        <StoryButton report={report} />
+      </div>
       <ReportView report={report} />
       <section className="example-cta sticker" aria-labelledby="report-again-title">
         <h2 id="report-again-title">Mais uma rodada?</h2>
