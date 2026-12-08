@@ -72,10 +72,8 @@ function StoryScreen({ card, titleId, animate }: { card: StoryCard; titleId: str
               </span>
               <span className="story-row-text">
                 <strong className="story-row-name">{row.name}</strong>
-                <span className="story-row-value">
-                  {row.value}
-                  {row.detail ? ` · ${row.detail}` : ''}
-                </span>
+                <span className="story-row-value">{row.value}</span>
+                {row.detail && <span className="story-row-detail">{row.detail}</span>}
               </span>
             </li>
           ))}
@@ -99,6 +97,9 @@ export function StoryViewer({ report, onClose, initialIndex = 0 }: StoryViewerPr
   const [status, setStatus] = useState('');
   const reducedMotion = usePrefersReducedMotion();
   const dialogRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  // Trava síncrona: dois cliques antes do próximo render não geram dois downloads.
+  const busyRef = useRef(false);
   const blobs = useRef(new Map<number, Promise<Blob>>());
   const titleId = useId();
   const card = cards[index]!;
@@ -182,6 +183,8 @@ export function StoryViewer({ report, onClose, initialIndex = 0 }: StoryViewerPr
     const active = document.activeElement;
     if (dialog && (!active || active === document.body || !dialog.contains(active))) dialog.focus();
     else if (active instanceof HTMLButtonElement && active.disabled) dialog?.focus();
+    // O palco continua montado entre as telas: cada tela nova começa do topo.
+    if (stageRef.current) stageRef.current.scrollTop = 0;
   }, [index]);
 
   function onStageClick(event: MouseEvent<HTMLDivElement>) {
@@ -190,7 +193,8 @@ export function StoryViewer({ report, onClose, initialIndex = 0 }: StoryViewerPr
   }
 
   async function deliver(mode: 'share' | 'download') {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setStatus(mode === 'share' ? 'Preparando o card…' : 'Gerando o PNG…');
     const fileName = cardFileName(title, index, card.id);
@@ -215,6 +219,7 @@ export function StoryViewer({ report, onClose, initialIndex = 0 }: StoryViewerPr
       const detail = error instanceof Error ? error.message : String(error);
       setStatus(`Não deu para gerar o card. ${detail}`);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -261,6 +266,7 @@ export function StoryViewer({ report, onClose, initialIndex = 0 }: StoryViewerPr
         </div>
         {/* Toque: metade esquerda volta, metade direita avança (os botões abaixo fazem o mesmo). */}
         <div
+          ref={stageRef}
           className="story-stage"
           data-testid="story-stage"
           role="group"
@@ -294,11 +300,11 @@ export function StoryViewer({ report, onClose, initialIndex = 0 }: StoryViewerPr
             type="button"
             className="btn btn-accent"
             onClick={() => void deliver('share')}
-            disabled={busy}
+            aria-disabled={busy}
           >
             Compartilhar card
           </button>
-          <button type="button" className="btn" onClick={() => void deliver('download')} disabled={busy}>
+          <button type="button" className="btn" onClick={() => void deliver('download')} aria-disabled={busy}>
             Baixar PNG
           </button>
           <button

@@ -455,3 +455,58 @@ describe('ciclo 1 — nada cortado nos PNGs dos exemplos', () => {
     });
   }
 });
+
+describe('ciclo 2', () => {
+  it('cada tela nova começa do topo, sem herdar a rolagem da anterior', () => {
+    openStory();
+    const stage = screen.getByTestId('story-stage');
+    let top = 0;
+    Object.defineProperty(stage, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (v: number) => {
+        top = v;
+      },
+    });
+    stage.scrollTop = 60;
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    expect(stage.scrollTop).toBe(0);
+    stage.scrollTop = 60;
+    fireEvent.click(screen.getByRole('button', { name: 'Tela anterior' }));
+    expect(stage.scrollTop).toBe(0);
+  });
+
+  it('baixar pelo teclado mantém o foco no botão enquanto o card é gerado', async () => {
+    const pending: (() => void)[] = [];
+    (HTMLCanvasElement.prototype.toBlob as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+      (callback: BlobCallback) => pending.push(() => callback(new Blob(['png'], { type: 'image/png' }))),
+    );
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    openStory();
+    const download = screen.getByRole('button', { name: 'Baixar PNG' });
+    download.focus();
+    fireEvent.click(download);
+    // Ocupado, mas sem `disabled` (que tiraria o foco do botão no navegador).
+    await waitFor(() => expect(download).toHaveAttribute('aria-disabled', 'true'));
+    expect(download).not.toBeDisabled();
+    expect(download).toHaveFocus();
+    // Clique repetido enquanto gera não baixa duas vezes.
+    fireEvent.click(download);
+    await act(async () => {
+      for (const resolve of pending.splice(0)) resolve();
+    });
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    expect(download).toHaveFocus();
+    expect(download).toHaveAttribute('aria-disabled', 'false');
+  });
+
+  it('nome longo no troféu: a métrica fica num elemento próprio, inteira', () => {
+    const report = cloneReport(reportGrupo);
+    report.trophies[0]!.winner = 'Alexandria De Albuquerque e Vasconcelos';
+    openStory(report);
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    const detail = screen.getByText(report.trophies[0]!.valueLabel, { selector: '.story-row-detail' });
+    expect(detail).toHaveTextContent(report.trophies[0]!.valueLabel);
+  });
+});

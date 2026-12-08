@@ -42,6 +42,17 @@
   }
 }
 
+/* Paisagem baixa (celular deitado): 9:16 pela altura deixaria o quadro estreito demais para os botões. */
+@media (orientation: landscape) and (max-height: 40rem) {
+  .story-frame {
+    width: min(100vw, 36rem);
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+
 .story-tone-roxo {
   --tone-bg: var(--color-primary);
   --tone-text: var(--color-on-primary);
@@ -289,14 +300,21 @@
   min-width: 0;
 }
 
-.story-row-name,
-.story-row-value {
+.story-row-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* Valor e métrica quebram linha: um nome longo não pode esconder o número do troféu. */
+.story-row-detail {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
 .story-row-value {
+  overflow-wrap: anywhere;
   color: var(--color-text-muted);
   font-size: var(--text-sm);
 }
@@ -314,9 +332,15 @@
 
 .story-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+}
+
+.story-actions .btn[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: progress;
 }
 
 .story-actions .btn {
