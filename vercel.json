@@ -4,19 +4,11 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "trailingSlash": false,
-  "redirects": [
-    {
-      "source": "/compartilhar",
-      "destination": "/estudio?compartilhado=1",
-      "statusCode": 303
-    }
-  ],
   "rewrites": [
     { "source": "/estudio", "destination": "/index.html" },
     { "source": "/relatorio", "destination": "/index.html" },
     { "source": "/exemplo", "destination": "/index.html" },
     { "source": "/exemplo/dupla", "destination": "/index.html" },
-    { "source": "/r", "destination": "/index.html" },
     { "source": "/privacidade", "destination": "/index.html" },
     { "source": "/termos", "destination": "/index.html" },
     { "source": "/faq", "destination": "/index.html" }

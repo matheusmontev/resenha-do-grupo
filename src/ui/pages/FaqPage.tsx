@@ -15,7 +15,7 @@ const FAQ_ITEMS: readonly { q: string; a: string }[] = [
   },
   {
     q: 'Dá para mandar direto do WhatsApp, sem baixar o arquivo?',
-    a: 'No Android, sim: instale o app (no Chrome, “Adicionar à tela inicial” ou “Instalar app”) e, na hora de exportar, escolha Resenha do Grupo na lista de compartilhamento. O arquivo vai direto para o Estúdio, no próprio aparelho.',
+    a: 'Ainda não. Receber o arquivo pelo botão “Compartilhar” do Android exigiria que ele passasse pela internet em algumas situações, e aqui a conversa não sai do aparelho. Exporte, salve o arquivo e escolha-o no Estúdio: dá na mesma e leva segundos.',
   },
   {
     q: 'O que vai no link da resenha?',

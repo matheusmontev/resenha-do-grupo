@@ -43,15 +43,6 @@ export function PrivacyPage() {
         </p>
       </section>
 
-      <section aria-labelledby="priv-android">
-        <h2 id="priv-android">Compartilhar direto do WhatsApp (Android)</h2>
-        <p>
-          Com o app instalado, dá para mandar a exportação pelo botão “Compartilhar” do Android. O arquivo é
-          entregue ao próprio app, no aparelho: fica guardado por um instante no armazenamento do navegador,
-          só até o Estúdio abrir, e é apagado assim que é lido.
-        </p>
-      </section>
-
       <section aria-labelledby="priv-site">
         <h2 id="priv-site">O que o site em si registra</h2>
         <p>
