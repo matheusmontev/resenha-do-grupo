@@ -2,6 +2,7 @@ import type { Report } from '../../core/types.ts';
 import { useDocumentTitle } from '../layout/useDocumentTitle.ts';
 import type { ChatProcessor } from '../processing/useChatProcessor.ts';
 import { Link } from '../router/Link.tsx';
+import { isInternalClick } from '../router/router.ts';
 import { Studio } from '../studio/Studio.tsx';
 
 export interface StudioPageProps {
@@ -52,8 +53,15 @@ export function StudioPage({ processor, report }: StudioPageProps) {
                 ? 'O arquivo novo não deu certo, mas ela não se perdeu.'
                 : 'Para montar outra, é só entregar um novo arquivo acima.'}
             </p>
-            {/* Abrir a resenha anterior encerra o erro: ao voltar, o Estúdio está pronto para outro arquivo. */}
-            <Link to="/relatorio" className="btn btn-primary" onClick={failed ? reset : undefined}>
+            {/*
+              Abrir a resenha anterior NESTA aba encerra o erro: ao voltar, o Estúdio está pronto para outro
+              arquivo. Ctrl/⌘/Shift+clique ou botão do meio (nova aba/janela) mantêm o erro aqui.
+            */}
+            <Link
+              to="/relatorio"
+              className="btn btn-primary"
+              onClick={failed ? (event) => isInternalClick(event) && reset() : undefined}
+            >
               {failed ? 'Ver a resenha anterior' : 'Ver a resenha'}
             </Link>
           </section>

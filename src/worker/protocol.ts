@@ -11,8 +11,9 @@
  * Toda resposta repete o `jobId` do pedido: a UI descarta respostas de um processamento antigo.
  * Este arquivo é só de tipos e funções puras: é importado pela UI e pelo worker.
  */
-import type { ParseErrorCode } from '../core/parser/errors.ts';
+import { PARSE_ERROR_MESSAGES, type ParseErrorCode } from '../core/parser/errors.ts';
 import type { Report } from '../core/types.ts';
+import { isReportShape } from './reportShape.ts';
 
 /** Etapas do processamento, na ordem em que acontecem. */
 export type ProcessingStage = 'reading' | 'parsing' | 'stats' | 'trophies';
@@ -37,7 +38,8 @@ export const STAGE_RANGES: Readonly<Record<ProcessingStage, readonly [number, nu
  * - `file_unreadable`: o navegador não conseguiu ler os bytes do arquivo local (movido, apagado, só na nuvem);
  * - `unexpected`: qualquer outro erro dentro do worker.
  * Gerados só pela UI (nunca enviados pelo worker):
- * - `worker_failed`: o worker não abriu (antes de qualquer resposta);
+ * - `worker_failed`: o worker não abriu (antes de qualquer resposta válida);
+ * - `invalid_response`: o worker respondeu algo fora do contrato (ex.: relatório incompleto);
  * - `worker_interrupted`: o worker caiu ou a resposta não chegou depois que o processamento começou;
  * - `worker_timeout`: o worker ficou tempo demais sem responder (ver `useChatProcessor`).
  */
@@ -47,6 +49,7 @@ export type ProcessErrorCode =
   | 'file_unreadable'
   | 'unexpected'
   | 'worker_failed'
+  | 'invalid_response'
   | 'worker_interrupted'
   | 'worker_timeout';
 
@@ -65,7 +68,9 @@ export const PROCESS_ERROR_MESSAGES: Readonly<Record<Exclude<ProcessErrorCode, P
   unexpected:
     'Algo deu errado ao montar a resenha. Tente de novo; se continuar, exporte a conversa outra vez pelo WhatsApp e envie o arquivo novo.',
   worker_failed:
-    'O navegador não conseguiu começar a leitura. Recarregue a página e tente de novo; se continuar, atualize o navegador ou use outro.',
+    'O navegador não conseguiu começar a leitura. Toque em "Tentar de novo" e escolha o arquivo outra vez. Se continuar, recarregue a página (a resenha aberta some) ou use outro navegador.',
+  invalid_response:
+    'A leitura terminou com um resultado que não conseguimos abrir, então nada foi trocado. Toque em "Tentar de novo" e escolha o arquivo outra vez; se continuar, recarregue a página.',
   worker_interrupted:
     'A leitura parou no meio do caminho (o navegador pode ter ficado sem memória). Toque em "Tentar de novo" e escolha o arquivo outra vez; se continuar, feche outras abas ou use um computador.',
   worker_timeout:
@@ -111,6 +116,7 @@ export interface DoneResponse {
   /**
    * Avisos não fatais da leitura (`ParsedChat.warnings`, em pt-BR): só contagens e texto fixo do parser,
    * nunca trecho da conversa. Ficam FORA do `Report` (não vão para o link nem para os cards).
+   * O worker sempre envia; ao ler, a UI trata a ausência como `[]` (`readWorkerResponse`).
    */
   warnings: string[];
 }
@@ -132,6 +138,11 @@ function isJobId(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value);
 }
 
+/** `jobId` de um pedido fora do formato, se der para reconhecer (para responder com erro em vez de silêncio). */
+export function requestJobId(value: unknown): number | null {
+  return isRecord(value) && isJobId(value.jobId) ? value.jobId : null;
+}
+
 /** Confere o formato de um pedido recebido pelo worker. */
 export function isWorkerRequest(value: unknown): value is WorkerRequest {
   return (
@@ -144,30 +155,86 @@ export function isWorkerRequest(value: unknown): value is WorkerRequest {
   );
 }
 
-/** Confere o formato de uma resposta recebida pela UI (o conteúdo do `Report` não é revalidado aqui). */
-export function isWorkerResponse(value: unknown): value is WorkerResponse {
-  if (!isRecord(value) || !isJobId(value.jobId)) return false;
+/** Códigos de erro que o próprio worker pode enviar (os demais são gerados só pela UI). */
+const WORKER_ERROR_CODES: ReadonlySet<string> = new Set<ProcessErrorCode>([
+  ...(Object.keys(PARSE_ERROR_MESSAGES) as ParseErrorCode[]),
+  'invalid_chat',
+  'file_unreadable',
+  'unexpected',
+]);
+
+/** Avisos para a UI: só textos não vazios, sem repetição, no máximo `MAX_WARNINGS`, cada um encurtado. */
+export function sanitizeWarnings(warnings: readonly unknown[]): string[] {
+  const out: string[] = [];
+  for (const warning of warnings) {
+    if (typeof warning !== 'string') continue;
+    const text = warning.trim();
+    if (!text || out.includes(text)) continue;
+    out.push(text.length > MAX_WARNING_LENGTH ? `${text.slice(0, MAX_WARNING_LENGTH - 1)}…` : text);
+    if (out.length === MAX_WARNINGS) break;
+  }
+  return out;
+}
+
+/** Resultado da leitura de uma mensagem do worker pela UI. */
+export type ReadResponse =
+  /** Mensagem válida do job atual (já normalizada). */
+  | { kind: 'ok'; message: WorkerResponse }
+  /** Sem `jobId` reconhecível ou de outro job: descartar SEM mexer em nada (nem no watchdog). */
+  | { kind: 'ignore' }
+  /** Do job atual, mas fora do contrato: encerrar o job com erro imediato (nada é publicado). */
+  | { kind: 'invalid' };
+
+/**
+ * Lê uma mensagem recebida do worker para o job `jobId`, conferindo o contrato inteiro:
+ * - `progress`: etapa conhecida e `percent` finito;
+ * - `done`: `Report` com a forma completa (`isReportShape`); `warnings` ausente vale `[]`, presente precisa
+ *   ser lista de textos (é normalizada com `sanitizeWarnings`);
+ * - `error`: código que o worker pode enviar e mensagem não vazia.
+ */
+export function readWorkerResponse(value: unknown, jobId: number): ReadResponse {
+  if (!isRecord(value) || !isJobId(value.jobId) || value.jobId !== jobId) return { kind: 'ignore' };
   switch (value.type) {
     case 'progress':
-      return (
+      if (
         typeof value.percent === 'number' &&
         Number.isFinite(value.percent) &&
         PROCESSING_STAGES.includes(value.stage as ProcessingStage)
-      );
-    case 'done':
-      return (
-        isRecord(value.report) &&
-        isRecord(value.report.stats) &&
-        Array.isArray(value.warnings) &&
-        value.warnings.every((w) => typeof w === 'string')
-      );
-    case 'error':
-      return (
-        isRecord(value.error) &&
-        typeof value.error.code === 'string' &&
-        typeof value.error.message === 'string'
-      );
+      ) {
+        return {
+          kind: 'ok',
+          message: { type: 'progress', jobId, stage: value.stage as ProcessingStage, percent: value.percent },
+        };
+      }
+      return { kind: 'invalid' };
+    case 'done': {
+      const warnings = value.warnings === undefined ? [] : value.warnings;
+      if (!Array.isArray(warnings) || !warnings.every((w) => typeof w === 'string'))
+        return { kind: 'invalid' };
+      if (!isReportShape(value.report)) return { kind: 'invalid' };
+      return {
+        kind: 'ok',
+        message: { type: 'done', jobId, report: value.report, warnings: sanitizeWarnings(warnings) },
+      };
+    }
+    case 'error': {
+      const error = value.error;
+      if (
+        isRecord(error) &&
+        typeof error.code === 'string' &&
+        WORKER_ERROR_CODES.has(error.code) &&
+        typeof error.message === 'string' &&
+        error.message.trim() !== ''
+      ) {
+        const code = error.code as ProcessErrorCode;
+        return {
+          kind: 'ok',
+          message: { type: 'error', jobId, error: { code, message: error.message.trim() } },
+        };
+      }
+      return { kind: 'invalid' };
+    }
     default:
-      return false;
+      return { kind: 'invalid' };
   }
 }

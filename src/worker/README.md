@@ -10,6 +10,7 @@ cancelamento. Sem rede e sem `console`: o conteúdo da conversa nunca sai do wor
 | `handler.ts`      | `handleRequest(pedido, post)`: roda o pipeline e responde (testável em Node)        |
 | `worker.ts`       | Ponto de entrada do worker (`self.onmessage` → `handleRequest`)                     |
 | `report.ts`       | `buildReport(stats)`: adaptador temporário até a Tarefa 5 (troféus e perfis) entrar |
+| `reportShape.ts`  | `isReportShape`: confere a forma completa do `Report` antes de a UI publicá-lo      |
 | `test-helpers.ts` | Fixtures, `.zip` sintético e espiões de rede (só testes)                            |
 
 ## Protocolo
@@ -24,9 +25,18 @@ Worker → UI (union discriminada `WorkerResponse`; toda resposta repete o `jobI
 
 ```ts
 { type: 'progress', jobId, stage: 'reading' | 'parsing' | 'stats' | 'trophies', percent: 0..99 } // inteiro, monotônico
-{ type: 'done', jobId, report: Report, warnings: string[] } // última mensagem do job; é o "100%"
+{ type: 'done', jobId, report: Report, warnings?: string[] } // última mensagem do job; é o "100%"
 { type: 'error', jobId, error: { code, message } }          // última mensagem do job; message em pt-BR
 ```
+
+A UI lê cada mensagem com `readWorkerResponse(mensagem, jobId)`, que confere o contrato inteiro:
+
+- sem `jobId` reconhecível ou de outro job → **ignorada** (não mexe no estado, no watchdog nem em "o worker
+  já respondeu");
+- do job atual mas fora do contrato (etapa desconhecida, `percent` não finito, `Report` incompleto segundo
+  `isReportShape`, `warnings` que não é lista de textos, `error` com código desconhecido ou mensagem vazia)
+  → **erro imediato** `invalid_response`; nada é publicado e a última resenha válida continua;
+- `warnings` ausente vale `[]`; presente é limpo e limitado (`sanitizeWarnings`).
 
 Faixas de `percent`: leitura 0–15, parser 15–75 (progresso real do `parseChat`), estatísticas 75–92,
 relatório 92–99. O 100% só existe com o `done`: a barra nunca chega ao fim antes de o resultado estar na UI.
@@ -40,8 +50,15 @@ Códigos de erro: os do parser (`empty`, `too_large`, `invalid_zip`, `zip_withou
 (o motor de estatísticas recusou a conversa; a mensagem original não vai para a UI porque pode citar a
 conversa), `file_unreadable` (o navegador não leu os bytes do arquivo local: `NotReadableError` e afins; a
 mensagem pede outra cópia local, não nova exportação) e `unexpected` (qualquer outro erro, mensagem genérica,
-sem stack). Gerados só pela UI: `worker_failed` (o worker não abriu, antes de qualquer resposta),
+sem stack). Gerados só pela UI: `worker_failed` (o worker não abriu, antes de qualquer resposta válida),
+`invalid_response` (resposta do job atual fora do contrato),
 `worker_interrupted` (caiu ou a resposta não chegou depois de começar) e `worker_timeout` (watchdog).
+
+Falhas de entrega: pedido fora do formato com `jobId` reconhecível recebe `error` (`unexpected`). Se nem o
+`error` puder ser enviado, `handleRequest` rejeita com `DeliveryFailure` (sem o erro original) e o `worker.ts`
+lança um erro fixo fora da promessa: a UI recebe `onerror` na hora, sem esperar o watchdog.
+Erros do motor de estatísticas: só `Error` simples (recusa da conversa) vira `invalid_chat`; `TypeError`,
+`RangeError` etc. viram `unexpected`.
 
 Cliente: `src/ui/processing/useChatProcessor.ts` (watchdog: 20 s até a 1ª mensagem; 180 s sem nenhuma
 mensagem depois disso, reiniciado a cada progresso. As estatísticas não mandam progresso: 1 milhão de

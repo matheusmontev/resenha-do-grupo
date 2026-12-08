@@ -4,7 +4,8 @@ import App from '../../App.tsx';
 import { PARSE_ERROR_MESSAGES } from '../../core/parser/errors.ts';
 import { reportDupla, reportGrupo } from '../../mocks/index.ts';
 import { MAX_FILE_BYTES as WORKER_MAX_FILE_BYTES, PROCESS_ERROR_MESSAGES } from '../../worker/protocol.ts';
-import { FIXTURES, spyOnNetwork, zipBytes, type NetworkSpy } from '../../worker/test-helpers.ts';
+import { processExport } from '../../worker/pipeline.ts';
+import { FIXTURES, namedBlob, spyOnNetwork, zipBytes, type NetworkSpy } from '../../worker/test-helpers.ts';
 import { navigate } from '../router/router.ts';
 import { MAX_FILE_BYTES } from '../studio/validateFile.ts';
 import { InlineWorker, ManualWorker } from '../testing/fakeWorkers.ts';
@@ -54,7 +55,12 @@ describe('Estúdio → worker (pipeline real) → /relatorio', () => {
     expect(progressbar()).toBeInTheDocument();
     expect(screen.getByText(name)).toBeInTheDocument();
     await waitFor(() => expect(window.location.pathname).toBe('/relatorio'));
-    expect(h1()).not.toHaveTextContent('Estúdio');
+    // A tela mostra o relatório do pipeline real (não um mock): título e pessoas da fixture.
+    const { report } = await processExport(namedBlob([text], name));
+    if (report.stats.title) expect(h1()).toHaveTextContent(report.stats.title);
+    for (const person of report.stats.people) {
+      expect(screen.getAllByText(person.name, { exact: false }).length).toBeGreaterThan(0);
+    }
     expect(document.title).toBe('Sua resenha · Resenha do Grupo');
     expect(screen.getByRole('link', { name: 'Montar outra resenha' })).toHaveAttribute('href', '/estudio');
     expect(network.calls).toEqual([]);
@@ -158,14 +164,14 @@ describe('erros claros no Estúdio', () => {
     expect(current().terminated).toBe(true);
   });
 
-  it('mensagem de erro vazia vira a mensagem genérica', () => {
+  it('error com mensagem vazia está fora do contrato → invalid_response na hora', () => {
     renderApp('/estudio', () => new ManualWorker());
     choose(['x'], 'conversa.txt');
     const worker = current();
     act(() =>
       worker.emit({ type: 'error', jobId: worker.jobId, error: { code: 'unexpected', message: ' ' } }),
     );
-    expect(alert()).toHaveTextContent(PROCESS_ERROR_MESSAGES.unexpected);
+    expect(alert()).toHaveTextContent(PROCESS_ERROR_MESSAGES.invalid_response);
   });
 });
 
@@ -190,12 +196,22 @@ describe('progresso, cancelamento e mensagens antigas', () => {
     choose(['x'], 'conversa.txt');
     const worker = current();
     const jobId = worker.jobId;
+    // Guarda o handler antes de cancelar: chamá-lo depois exercita o filtro de job (não só o handler nulo).
+    const handler = worker.onmessage;
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
     expect(worker.terminated).toBe(true);
+    expect(worker.onmessage).toBeNull();
     expect(input()).toBeInTheDocument();
-    // Mesmo que algo ainda chegue (o handler foi desligado e o job invalidado), nada muda.
-    worker.terminated = false;
-    act(() => worker.emit({ type: 'done', jobId, report: reportGrupo, warnings: [] }));
+    act(() =>
+      handler?.(
+        new MessageEvent('message', { data: { type: 'done', jobId, report: reportGrupo, warnings: [] } }),
+      ),
+    );
+    act(() =>
+      handler?.(
+        new MessageEvent('message', { data: { type: 'progress', jobId, stage: 'stats', percent: 80 } }),
+      ),
+    );
     expect(window.location.pathname).toBe('/estudio');
     expect(input()).toBeInTheDocument();
   });
@@ -225,9 +241,12 @@ describe('progresso, cancelamento e mensagens antigas', () => {
     act(() => worker.emit({ type: 'done', jobId: worker.jobId + 1, report: reportGrupo, warnings: [] }));
     act(() => worker.deliver({ type: 'done', report: reportGrupo, warnings: [] }));
     act(() => worker.deliver('done'));
-    act(() => worker.deliver({ type: 'progress', jobId: worker.jobId, stage: 'x', percent: 50 }));
     expect(window.location.pathname).toBe('/estudio');
     expect(progressbar()).toHaveAttribute('aria-valuenow', '0');
+    // Do job atual mas fora do contrato: não é ignorada, encerra o job com erro na hora (ciclo 2).
+    act(() => worker.deliver({ type: 'progress', jobId: worker.jobId, stage: 'x', percent: 50 }));
+    expect(screen.getByRole('alert')).toHaveTextContent(PROCESS_ERROR_MESSAGES.invalid_response);
+    expect(worker.terminated).toBe(true);
   });
 
   it('desmontar o app durante o processamento encerra o worker', () => {

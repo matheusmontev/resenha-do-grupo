@@ -10,15 +10,16 @@ import { computeStats } from '../core/stats/index.ts';
 import type { ChatStats, Report } from '../core/types.ts';
 import {
   MAX_FILE_BYTES,
-  MAX_WARNING_LENGTH,
-  MAX_WARNINGS,
   PROCESS_ERROR_MESSAGES,
   STAGE_RANGES,
+  sanitizeWarnings,
   type ProcessError,
   type ProcessingStage,
   type WorkerFile,
 } from './protocol.ts';
 import { buildReport } from './report.ts';
+
+export { sanitizeWarnings };
 
 export interface ProgressUpdate {
   stage: ProcessingStage;
@@ -72,21 +73,11 @@ function isFileReadError(error: unknown): boolean {
   );
 }
 
-/** Avisos para a UI: só textos não vazios, sem repetição, no máximo `MAX_WARNINGS`, cada um encurtado. */
-export function sanitizeWarnings(warnings: readonly unknown[]): string[] {
-  const out: string[] = [];
-  for (const warning of warnings) {
-    if (typeof warning !== 'string') continue;
-    const text = warning.trim();
-    if (!text || out.includes(text)) continue;
-    out.push(text.length > MAX_WARNING_LENGTH ? `${text.slice(0, MAX_WARNING_LENGTH - 1)}…` : text);
-    if (out.length === MAX_WARNINGS) break;
-  }
-  return out;
-}
-
-/** Cria o repassador de progresso: converte (etapa, fração) em percentual inteiro e monotônico. */
-function progressReporter(onProgress: PipelineOptions['onProgress']) {
+/**
+ * Cria o repassador de progresso: converte (etapa, fração) em percentual inteiro e monotônico, sempre
+ * dentro da faixa da etapa (fração fora de [0, 1] ou não finita é limitada). Exportado para testes.
+ */
+export function progressReporter(onProgress: PipelineOptions['onProgress']) {
   let lastStage: ProcessingStage | null = null;
   let lastPercent = -1;
   return (stage: ProcessingStage, fraction: number) => {
@@ -131,7 +122,10 @@ export async function processExport(file: WorkerFile, options: PipelineOptions =
   try {
     stats = computeStats(chat);
   } catch (cause) {
-    throw new StatsFailure({ cause });
+    // O motor recusa conversas incoerentes com `Error` simples (mensagem em pt-BR que pode citar a conversa).
+    // `TypeError`, `RangeError` etc. são bugs ou falta de recurso, não defeito do arquivo: viram `unexpected`.
+    if (cause instanceof Error && cause.constructor === Error) throw new StatsFailure({ cause });
+    throw cause;
   }
   report('stats', 1);
 

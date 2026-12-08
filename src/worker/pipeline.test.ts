@@ -3,17 +3,27 @@ import { checkReport } from '../core/invariants.ts';
 import { PARSE_ERROR_MESSAGES, type ParseErrorCode } from '../core/parser/index.ts';
 import { computeStats } from '../core/stats/index.ts';
 import type * as StatsModule from '../core/stats/index.ts';
-import { handleRequest } from './handler.ts';
+import { DeliveryFailure, handleRequest } from './handler.ts';
+import { isReportShape } from './reportShape.ts';
+import { reportDupla, reportGrupo } from '../mocks/index.ts';
+import type { Report } from '../core/types.ts';
 import { generateLargeChat } from '../../tests/fixtures/conversa-grande.ts';
 import { LATIN1_WARNING } from '../core/parser/read.ts';
-import { processExport, sanitizeWarnings, toProcessError, type ProgressUpdate } from './pipeline.ts';
+import {
+  processExport,
+  progressReporter,
+  sanitizeWarnings,
+  toProcessError,
+  type ProgressUpdate,
+} from './pipeline.ts';
 import {
   MAX_FILE_BYTES,
   MAX_WARNING_LENGTH,
   MAX_WARNINGS,
   PROCESS_ERROR_MESSAGES,
   PROCESSING_STAGES,
-  isWorkerResponse,
+  STAGE_RANGES,
+  readWorkerResponse,
   type WorkerFile,
   type WorkerResponse,
 } from './protocol.ts';
@@ -180,7 +190,7 @@ describe('handleRequest (protocolo do worker)', () => {
       jobId: 7,
       file: namedBlob([FIXTURES.duplaIphone], 'd.txt'),
     });
-    expect(posted.every((m) => m.jobId === 7 && isWorkerResponse(m))).toBe(true);
+    expect(posted.every((m) => m.jobId === 7 && readWorkerResponse(m, 7).kind === 'ok')).toBe(true);
     const last = posted.at(-1);
     expect(last?.type).toBe('done');
     expect(posted.slice(0, -1).every((m) => m.type === 'progress')).toBe(true);
@@ -201,12 +211,29 @@ describe('handleRequest (protocolo do worker)', () => {
     null,
     'start',
     { type: 'start' },
-    { type: 'start', jobId: 1 },
     { type: 'start', jobId: '1', file: new Blob(['x']) },
     { type: 'start', jobId: 1.5, file: new Blob(['x']) },
-    { type: 'stop', jobId: 1, file: new Blob(['x']) },
-  ])('pedido fora do formato é ignorado: %j', async (request) => {
+  ])('pedido sem jobId reconhecível é ignorado (não há a quem responder): %j', async (request) => {
     expect(await collect(request)).toEqual([]);
+  });
+
+  it.each([
+    { type: 'start', jobId: 4 },
+    { type: 'start', jobId: 4, file: { name: 'x.txt', size: 10 } },
+    { type: 'stop', jobId: 4, file: new Blob(['x']) },
+  ])('pedido fora do formato COM jobId recebe erro (não fica em silêncio): %j', async (request) => {
+    expect(await collect(request)).toEqual([
+      { type: 'error', jobId: 4, error: { code: 'unexpected', message: PROCESS_ERROR_MESSAGES.unexpected } },
+    ]);
+  });
+
+  it('se nem o error puder ser entregue, rejeita com DeliveryFailure (sem o erro original)', async () => {
+    const request = { type: 'start', jobId: 1, file: namedBlob([FIXTURES.duplaAndroid], 'd.txt') };
+    const result = handleRequest(request, (m) => {
+      if (m.type !== 'progress') throw new Error('DataCloneError: segredo');
+    });
+    await expect(result).rejects.toBeInstanceOf(DeliveryFailure);
+    await expect(result).rejects.not.toThrow('segredo');
   });
 
   it('se o envio do done falhar (ex.: DataCloneError), responde error', async () => {
@@ -222,22 +249,145 @@ describe('handleRequest (protocolo do worker)', () => {
   });
 });
 
-describe('isWorkerResponse', () => {
+describe('readWorkerResponse (contrato completo, achados 1–3 do ciclo 2)', () => {
+  const good = { type: 'done', jobId: 1, report: reportGrupo, warnings: [] };
+
   it.each([
-    [{ type: 'progress', jobId: 1, stage: 'parsing', percent: 10 }, true],
-    [{ type: 'progress', jobId: 1, stage: 'outra', percent: 10 }, false],
-    [{ type: 'progress', jobId: 1, stage: 'parsing', percent: Number.NaN }, false],
-    [{ type: 'done', jobId: 1, report: { stats: {} }, warnings: [] }, true],
-    [{ type: 'done', jobId: 1, report: { stats: {} }, warnings: ['aviso'] }, true],
-    [{ type: 'done', jobId: 1, report: { stats: {} } }, false],
-    [{ type: 'done', jobId: 1, report: { stats: {} }, warnings: [1] }, false],
-    [{ type: 'done', jobId: 1, warnings: [] }, false],
-    [{ type: 'error', jobId: 1, error: { code: 'empty', message: 'm' } }, true],
-    [{ type: 'error', jobId: 1, error: 'm' }, false],
-    [{ type: 'done', report: { stats: {} } }, false],
-    [null, false],
-  ])('%j → %s', (value, expected) => {
-    expect(isWorkerResponse(value)).toBe(expected);
+    ['progress válido', { type: 'progress', jobId: 1, stage: 'parsing', percent: 10 }, 'ok'],
+    [
+      'progress com etapa desconhecida',
+      { type: 'progress', jobId: 1, stage: 'outra', percent: 10 },
+      'invalid',
+    ],
+    ['progress com NaN', { type: 'progress', jobId: 1, stage: 'parsing', percent: Number.NaN }, 'invalid'],
+    ['done completo', good, 'ok'],
+    ['done com avisos', { ...good, warnings: ['aviso'] }, 'ok'],
+    ['done SEM warnings (vale [])', { type: 'done', jobId: 1, report: reportGrupo }, 'ok'],
+    ['done com warnings que não são texto', { ...good, warnings: [1] }, 'invalid'],
+    ['done com warnings que não é lista', { ...good, warnings: 'aviso' }, 'invalid'],
+    ['done sem report', { type: 'done', jobId: 1, warnings: [] }, 'invalid'],
+    ['done com report incompleto', { ...good, report: { stats: {} } }, 'invalid'],
+    ['error válido', { type: 'error', jobId: 1, error: { code: 'empty', message: 'm' } }, 'ok'],
+    [
+      'error com código desconhecido',
+      { type: 'error', jobId: 1, error: { code: 'xyz', message: 'm' } },
+      'invalid',
+    ],
+    [
+      'error com código só da UI',
+      { type: 'error', jobId: 1, error: { code: 'worker_timeout', message: 'm' } },
+      'invalid',
+    ],
+    ['error sem mensagem', { type: 'error', jobId: 1, error: { code: 'empty', message: '  ' } }, 'invalid'],
+    ['error que não é objeto', { type: 'error', jobId: 1, error: 'm' }, 'invalid'],
+    ['tipo desconhecido do job atual', { type: 'outro', jobId: 1 }, 'invalid'],
+    ['sem jobId', { type: 'done', report: reportGrupo, warnings: [] }, 'ignore'],
+    ['jobId de outro job', { ...good, jobId: 2 }, 'ignore'],
+    ['jobId que não é inteiro', { ...good, jobId: '1' }, 'ignore'],
+    ['null', null, 'ignore'],
+    ['texto', 'done', 'ignore'],
+  ] as const)('%s → %s', (_label, value, kind) => {
+    expect(readWorkerResponse(value, 1).kind).toBe(kind);
+  });
+
+  it('normaliza: warnings ausente → [], avisos limpos e limitados, mensagem de erro sem espaços', () => {
+    const done = readWorkerResponse({ type: 'done', jobId: 1, report: reportGrupo }, 1);
+    expect(done).toEqual({
+      kind: 'ok',
+      message: { type: 'done', jobId: 1, report: reportGrupo, warnings: [] },
+    });
+    const many = readWorkerResponse({ ...good, warnings: Array.from({ length: 9 }, (_, i) => ` a${i} `) }, 1);
+    expect(many.kind === 'ok' && many.message.type === 'done' && many.message.warnings).toEqual([
+      'a0',
+      'a1',
+      'a2',
+      'a3',
+      'a4',
+    ]);
+    const error = readWorkerResponse(
+      { type: 'error', jobId: 1, error: { code: 'empty', message: ' m ' } },
+      1,
+    );
+    expect(error.kind === 'ok' && error.message).toEqual({
+      type: 'error',
+      jobId: 1,
+      error: { code: 'empty', message: 'm' },
+    });
+  });
+});
+
+describe('isReportShape', () => {
+  it('aceita os relatórios de exemplo e os reais', async () => {
+    expect(isReportShape(reportGrupo)).toBe(true);
+    expect(isReportShape(reportDupla)).toBe(true);
+    const { report } = await run(namedBlob([FIXTURES.androidGrupo], 'a.txt'));
+    expect(isReportShape(report)).toBe(true);
+    expect(isReportShape(structuredClone(report))).toBe(true);
+  });
+
+  const broken: [string, (r: Report) => void][] = [
+    ['stats.people com 1 pessoa', (r) => r.stats.people.splice(1)],
+    ['pessoa sem byHour de 24', (r) => r.stats.people[0]!.byHour.pop()],
+    ['heatmap com linha curta', (r) => r.stats.heatmap[3]!.pop()],
+    ['total não finito', (r) => (r.stats.totals.messages = Number.POSITIVE_INFINITY)],
+    ['schemaVersion errada', (r) => ((r.stats as { schemaVersion: number }).schemaVersion = 2)],
+    ['perfil a menos', (r) => r.profiles.pop()],
+    ['perfil fora de ordem', (r) => r.profiles.reverse()],
+    ['perfil sem arquétipo', (r) => delete (r.profiles[0] as Partial<Report['profiles'][number]>).archetype],
+    [
+      'troféu sem frase',
+      (r) => r.trophies.length && delete (r.trophies[0] as Partial<Report['trophies'][number]>).phrase,
+    ],
+    ['trophies que não é lista', (r) => ((r as { trophies: unknown }).trophies = {})],
+    ['pair inválido', (r) => ((r.stats as { pair?: unknown }).pair = { starts: [] })],
+    [
+      'medianReplyMinutes texto',
+      (r) => ((r.stats.people[0] as { medianReplyMinutes: unknown }).medianReplyMinutes = '3'),
+    ],
+  ];
+
+  it.each(broken)('recusa: %s', (_label, breakIt) => {
+    const copy = structuredClone(reportGrupo);
+    breakIt(copy);
+    expect(isReportShape(copy)).toBe(false);
+  });
+
+  it.each([null, undefined, 1, 'x', [], {}, { stats: {} }])('recusa %j', (value) => {
+    expect(isReportShape(value)).toBe(false);
+  });
+});
+
+describe('progressReporter (sugestão do Testador: M9/M10)', () => {
+  it('nunca diminui e fica dentro da faixa da etapa, mesmo com frações fora de ordem, NaN ou fora de [0, 1]', () => {
+    const updates: ProgressUpdate[] = [];
+    const report = progressReporter((u) => updates.push(u));
+    for (const f of [0.8, 0.3, Number.NaN, -1, 5, 0.5]) report('parsing', f);
+    const percents = updates.map((u) => u.percent);
+    expect(percents).toEqual([...percents].sort((a, b) => a - b));
+    const [start, end] = STAGE_RANGES.parsing;
+    expect(percents.every((p) => p >= start && p <= end)).toBe(true);
+    expect(percents.at(-1)).toBe(end);
+  });
+
+  it('não repete a mesma etapa e percentual', () => {
+    const updates: ProgressUpdate[] = [];
+    const report = progressReporter((u) => updates.push(u));
+    report('stats', 0);
+    report('stats', 0);
+    report('stats', 0.001);
+    expect(updates).toEqual([{ stage: 'stats', percent: 75 }]);
+  });
+});
+
+describe('erros do motor de estatísticas (Caçador, ciclo 2)', () => {
+  it.each([
+    ['TypeError', () => new TypeError("Cannot read properties of undefined (reading 'ts')")],
+    ['RangeError', () => new RangeError('Maximum call stack size exceeded')],
+  ])('%s do motor é bug, não defeito do arquivo → unexpected', async (_label, make) => {
+    vi.mocked(computeStats).mockImplementationOnce(() => {
+      throw make();
+    });
+    expect((await failure(namedBlob([FIXTURES.androidGrupo], 'c.txt'))).code).toBe('unexpected');
   });
 });
 

@@ -71,8 +71,10 @@ export class ManualWorker extends FakeWorker {
     this.deliver(response);
   }
 
-  /** Simula erro ao carregar o script do worker. */
-  crash(): void {
-    this.onerror?.(new ErrorEvent('error', { message: 'falhou', cancelable: true }));
+  /** Simula erro do worker (script que não carrega, exceção não tratada). Devolve o evento entregue. */
+  crash(): ErrorEvent {
+    const event = new ErrorEvent('error', { message: 'falhou', cancelable: true });
+    this.onerror?.(event);
+    return event;
   }
 }

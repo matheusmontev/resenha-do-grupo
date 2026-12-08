@@ -20,7 +20,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { Report } from '../../core/types.ts';
 import {
   PROCESS_ERROR_MESSAGES,
-  isWorkerResponse,
+  readWorkerResponse,
   type ProcessError,
   type ProcessingStage,
   type WorkerRequest,
@@ -95,7 +95,9 @@ export const IDLE_STATE: ProcessorState = {
   error: null,
 };
 
-const uiError = (code: 'worker_failed' | 'worker_interrupted' | 'worker_timeout'): ProcessError => ({
+const uiError = (
+  code: 'worker_failed' | 'invalid_response' | 'worker_interrupted' | 'worker_timeout',
+): ProcessError => ({
   code,
   message: PROCESS_ERROR_MESSAGES[code],
 });
@@ -147,7 +149,10 @@ export function useChatProcessor({
     (file: File) => {
       stopWorker();
       const jobId = jobRef.current;
-      /** O worker já respondeu algo neste job (falha depois disso é "interrompida", não "não começou"). */
+      /**
+       * O worker já mandou uma mensagem VÁLIDA deste job (falha depois disso é "interrompida", não "não
+       * começou"). Mensagens sem `jobId`, de outro job ou fora do contrato não contam.
+       */
       let answered = false;
       const isCurrent = () => jobRef.current === jobId;
       const fail = (error: ProcessError) => {
@@ -174,8 +179,16 @@ export function useChatProcessor({
 
       worker.onmessage = (event) => {
         if (!isCurrent()) return;
-        const message: unknown = event.data;
-        if (!isWorkerResponse(message) || message.jobId !== jobId) return;
+        const read = readWorkerResponse(event.data, jobId);
+        // Sem jobId ou de outro job: não mexe em nada (nem no watchdog nem em `answered`).
+        if (read.kind === 'ignore') return;
+        // Do job atual mas fora do contrato (ex.: relatório incompleto): erro imediato, nada é publicado e a
+        // resenha anterior continua intacta.
+        if (read.kind === 'invalid') {
+          fail(uiError('invalid_response'));
+          return;
+        }
+        const { message } = read;
         answered = true;
         switch (message.type) {
           case 'progress': {
@@ -194,10 +207,7 @@ export function useChatProcessor({
             onResultRef.current({ report: message.report, warnings: message.warnings });
             break;
           case 'error':
-            fail({
-              code: message.error.code,
-              message: message.error.message.trim() || PROCESS_ERROR_MESSAGES.unexpected,
-            });
+            fail(message.error);
             break;
         }
       };

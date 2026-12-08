@@ -38,7 +38,12 @@ espaçamentos, movimento, "figurinha": borda grossa + sombra dura). Datas/horas:
   (`stage`, `studio/stageLabels.ts`).
 - Watchdog: sem a 1ª mensagem em 20 s, ou sem nenhuma mensagem por 180 s, vira erro `worker_timeout`
   (com "Tentar de novo"). Falha do worker antes de responder = `worker_failed`; depois = `worker_interrupted`.
-- Se um arquivo novo falhar, a resenha anterior continua em memória e o Estúdio oferece "Ver a resenha anterior".
+- Mensagens do worker passam por `readWorkerResponse`: de outro job ou sem `jobId` são ignoradas (não contam
+  como resposta nem renovam o watchdog); do job atual mas fora do contrato (ex.: `Report` incompleto) viram
+  erro imediato `invalid_response`, sem trocar a resenha que já estava aberta.
+- Se um arquivo novo falhar, a resenha anterior continua em memória e o Estúdio oferece "Ver a resenha
+  anterior". O clique simples nesse link limpa o erro; Ctrl/⌘/Shift/Alt+clique e botão do meio mantêm o
+  comportamento nativo (nova aba) e o erro continua na tela.
 - Avisos da leitura (`result.warnings`) aparecem no topo do `/relatorio`; ficam fora do `Report`.
 - `layout/usePreventFileDrop` (no `App`): soltar um arquivo fora da área de envio não abre o arquivo na aba
   (o que apagaria tudo da memória); a área de envio continua funcionando.
