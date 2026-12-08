@@ -103,11 +103,12 @@ export function chatScore(text: string): ChatScore {
     if (header === null || !header.ok) continue;
     const rest = stripBidi(header.rest);
     const colon = rest.indexOf(': ');
-    if (colon > 0) {
+    // Evento conhecido primeiro: "Ana promoveu Equipe: Vendas a admin" tem ": ", mas não é autor.
+    if (classifySystem(rest) !== null) {
+      heads++;
+    } else if (colon > 0) {
       heads++;
       authors.add(rest.slice(0, colon).trim());
-    } else if (classifySystem(rest) !== null) {
-      heads++;
     }
   }
   return { authors: authors.size, heads };

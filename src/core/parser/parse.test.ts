@@ -1274,3 +1274,60 @@ describe('verificação do ciclo 3 · 8: "Contato sem nome" não colide com cont
     expect(chat.participants).toEqual(['Bia', 'Contato sem nome']);
   });
 });
+
+describe('ciclo 4 (orquestrador): casos vizinhos da rechecagem final', () => {
+  const RLM = String.fromCharCode(0x200f);
+
+  it('iPhone: fala de pessoa com U+200E que cita "deste grupo" continua fala (dupla não é recusada)', () => {
+    const chat = parseOk(
+      join(
+        I('10:00:00', `Ana: ${LRM}A foto deste grupo ficou ótima`, true),
+        I('10:00:01', 'Bia: Ficou mesmo'),
+      ),
+    );
+    expect(chat.participants).toEqual(['Ana', 'Bia']);
+    expect(chat.messages.map((m) => m.author)).toEqual(['Ana', 'Bia']);
+    expect(chat.events).toEqual([]);
+  });
+
+  it('vizinho: aviso "deste grupo" assinado pelo nome do grupo (sem título no arquivo) continua evento', () => {
+    const chat = parseOk(
+      join(
+        I('10:00:00', `Meu Grupo: ${LRM}Armazenamento de mídia deste grupo foi atualizado`, true),
+        I('10:00:01', 'Ana: oi'),
+        I('10:00:02', 'Bia: oi'),
+      ),
+    );
+    expect(chat.participants).toEqual(['Ana', 'Bia']);
+    expect(chat.events.map((e) => e.kind)).toEqual(['other']);
+  });
+
+  it('contato sem nome como ator de evento nunca expõe o marcador interno', () => {
+    const chat = parseOk(
+      join(
+        I('10:00:00', `${RLM}: ${LRM}Chamada de voz perdida`, true),
+        I('10:00:01', `${RLM}: oi`),
+        I('10:00:02', 'Bia: oi'),
+      ),
+    );
+    const text = JSON.stringify(chat);
+    expect(text).not.toContain('sem-nome:');
+    expect(text).not.toContain('\u0000');
+    for (const ev of chat.events) if (ev.actor !== undefined) expect(ev.actor).toBe('Contato sem nome');
+  });
+
+  it('26 U+200F dentro de "Equipe: Vendas" não truncam o autor', () => {
+    const name = `Equipe: ${RLM.repeat(26)}Vendas`;
+    const chat = parseOk(
+      join(
+        A('09:00', 'Ana adicionou Equipe: Vendas'),
+        A('10:00', `${name}: Oi`),
+        A('10:01', 'Ana: oi'),
+        A('10:02', 'Bia: oi'),
+      ),
+    );
+    expect(chat.participants).toContain('Equipe: Vendas');
+    expect(chat.participants).not.toContain('Equipe');
+    expect(chat.messages.find((m) => m.author === 'Equipe: Vendas')?.text).toBe('Oi');
+  });
+});

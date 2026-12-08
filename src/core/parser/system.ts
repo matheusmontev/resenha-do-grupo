@@ -211,7 +211,7 @@ function tryRule(rule: Rule, prefix: RegExp, s: string): SystemMatch | null | un
 }
 
 /** Aplica as regras sem o limite de tamanho (exportada só para o teste de escala). */
-export function matchSystemRules(s: string): SystemMatch | null {
+export function matchSystemRules(s: string, groupNotice = true): SystemMatch | null {
   if (ENCRYPTION.test(s)) return { kind: 'encryption_notice' };
   for (const rule of RULES) {
     const first = tryRule(rule, rule.prefix, s);
@@ -223,13 +223,23 @@ export function matchSystemRules(s: string): SystemMatch | null {
     if (last) return last;
   }
   if (SECURITY_CODE.test(s)) return { kind: 'security_code_changed' };
-  if (GROUP_NOTICE.test(s)) return { kind: 'other' };
+  if (groupNotice && GROUP_NOTICE.test(s)) return { kind: 'other' };
   return null;
 }
 
-/** Reconhece uma linha de sistema; `null` se o texto não parece sistema (ou é longo demais para ser). */
-export function classifySystem(content: string): SystemMatch | null {
+/** `true` se o texto é um aviso do app sobre o próprio grupo ("… deste grupo …"). */
+export function isGroupNotice(content: string): boolean {
+  const s = content.trim();
+  return s !== '' && s.length <= MAX_SYSTEM_LINE && GROUP_NOTICE.test(s);
+}
+
+/**
+ * Reconhece uma linha de sistema; `null` se o texto não parece sistema (ou é longo demais para ser).
+ * `groupNotice: false` ignora o último recurso "… deste grupo …" (usado em falas assinadas por alguém no
+ * iPhone: quem decide é o parser, olhando quem assina).
+ */
+export function classifySystem(content: string, groupNotice = true): SystemMatch | null {
   const s = content.trim();
   if (s === '' || s.length > MAX_SYSTEM_LINE) return null;
-  return matchSystemRules(s);
+  return matchSystemRules(s, groupNotice);
 }

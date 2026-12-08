@@ -16,7 +16,7 @@ import {
 } from './content.ts';
 import { ParseError } from './errors.ts';
 import { detectPlatform, matchHeader } from './header.ts';
-import { classifySystem } from './system.ts';
+import { classifySystem, isGroupNotice } from './system.ts';
 import type { SystemMatch } from './system.ts';
 import { cleanName, hasSpecialChars, isBlank, normalizeSpaces, stripBidi, stripLeadingBidi } from './text.ts';
 import { titleFromFileName } from './title.ts';
@@ -83,6 +83,8 @@ interface Draft {
    * como sistema. Pode ser um aviso que ainda não conhecemos (ver `parseChat`, P8).
    */
   unknownSystem: boolean;
+  /** iPhone: fala com U+200E que cita "deste grupo" (aviso do app se quem assina não for pessoa). */
+  groupNotice?: boolean;
 }
 
 type Entry = { type: 'message'; draft: Draft } | { type: 'event'; events: SystemEvent[] };
@@ -133,6 +135,17 @@ function looksLikeEntry(rest: string): boolean {
  * terminam nesses separadores, até o tamanho do maior nome (+ folga para invisíveis): custo limitado
  * por linha, qualquer que seja o número de nomes.
  */
+/** U+200E, U+200F, U+202A–U+202E, U+2066–U+2069 e U+FEFF (os mesmos de `stripBidi`). */
+function isInvisibleCode(c: number): boolean {
+  return (
+    c === 0x200e ||
+    c === 0x200f ||
+    (c >= 0x202a && c <= 0x202e) ||
+    (c >= 0x2066 && c <= 0x2069) ||
+    c === 0xfeff
+  );
+}
+
 function findColonName(
   rest: string,
   firstCut: number,
@@ -141,9 +154,15 @@ function findColonName(
 ): { colonAt: number; spaceAt: number } {
   let colonAt = -1;
   let spaceAt = -1;
-  const limit = Math.min(rest.length, maxName + 16);
-  for (let i = firstCut + 2; i <= limit; i++) {
+  // O limite conta só caracteres visíveis: invisíveis (U+200F…) no meio do nome não encurtam a busca.
+  const budget = maxName + 16;
+  let visible = 0;
+  const start = firstCut + 2;
+  for (let i = 0; i < Math.min(start, rest.length); i++) if (!isInvisibleCode(rest.charCodeAt(i))) visible++;
+  for (let i = start; i <= rest.length; i++) {
+    if (visible > budget) break;
     const c = rest.charCodeAt(i);
+    if (i < rest.length && !isInvisibleCode(c)) visible++;
     const colon = c === 58 && (i + 1 === rest.length || rest.charCodeAt(i + 1) === 32);
     if (!colon && c !== 32 && i !== rest.length) continue;
     if (!known.has(normName(rest.slice(0, i)))) continue;
@@ -401,8 +420,11 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
       const kind = classifyContent(first);
 
       // iPhone: linha de sistema assinada por uma pessoa ou pelo nome do grupo, marcada com U+200E.
+      let groupNotice = false;
       if (platform === 'ios' && kind === 'text' && (head.lineLrm || contentLrm)) {
-        const sys = classifySystem(content);
+        // "… deste grupo …" não basta para tirar a fala de alguém: decide-se no fim, por quem assina.
+        const sys = classifySystem(content, false);
+        groupNotice = sys === null && isGroupNotice(content);
         if (sys !== null) {
           portuguese++;
           events = pushEvents(ts, content.trim(), sys);
@@ -422,6 +444,7 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
           lines: [content],
           standalone: kind !== 'text' && isStandaloneMarker(first),
           unknownSystem: platform === 'ios' && (head.lineLrm || contentLrm) && kind === 'text',
+          groupNotice,
         };
         entries.push({ type: 'message', draft });
       }
@@ -461,6 +484,25 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
   const fileTitle = titleFromFileName(options.sourceName);
   const signedByGroup = (author: string): boolean =>
     fileTitle !== undefined && author === fileTitle && !realAuthors.has(author) && !personNames.has(author);
+  // Aviso "… deste grupo …" com U+200E: evento se quem assina é o nome do grupo (título do arquivo, nome
+  // criado ou renomeado) ou não é pessoa — e, neste último caso, só se ainda sobrarem 2 participantes.
+  const groupNames = new Set<string>();
+  if (fileTitle !== undefined) groupNames.add(fileTitle);
+  if (createdName !== undefined) groupNames.add(cleanName(createdName));
+  if (lastRenamed !== undefined) groupNames.add(cleanName(lastRenamed));
+  const notPerson = (author: string): boolean => !realAuthors.has(author) && !personNames.has(author);
+  const noticeSigners = new Set<string>();
+  for (const e of entries) {
+    if (e.type === 'message' && e.draft.groupNotice && notPerson(e.draft.author))
+      noticeSigners.add(e.draft.author);
+  }
+  const remaining = new Set(realAuthors);
+  for (const e of entries) {
+    if (e.type === 'message' && e.draft.unknownSystem && !noticeSigners.has(e.draft.author))
+      remaining.add(e.draft.author);
+  }
+  const noticeIsEvent = (author: string): boolean =>
+    groupNames.has(author) ? notPerson(author) : noticeSigners.has(author) && remaining.size >= 2;
 
   // Rótulos dos contatos sem nome (item 10 / E8): não colidem com nenhum nome visível da conversa.
   const labels = new Map<string, string>();
@@ -485,11 +527,16 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
   const counts = new Map<string, number>();
   for (const e of entries) {
     if (e.type === 'event') {
-      for (const ev of e.events) events.push(ev);
+      for (const ev of e.events) {
+        // Contato sem nome como ator/alvo (ex.: registro de chamada): troca o marcador pelo rótulo.
+        if (ev.actor !== undefined) ev.actor = labels.get(ev.actor) ?? ev.actor;
+        if (ev.target !== undefined) ev.target = labels.get(ev.target) ?? ev.target;
+        events.push(ev);
+      }
       continue;
     }
     const d = e.draft;
-    if (d.unknownSystem && signedByGroup(d.author)) {
+    if (d.unknownSystem && (signedByGroup(d.author) || (d.groupNotice === true && noticeIsEvent(d.author)))) {
       events.push({ ts: d.ts, kind: 'other', raw: d.lines.join('\n').trim() });
       continue;
     }

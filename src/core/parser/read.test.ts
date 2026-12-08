@@ -349,3 +349,21 @@ describe('verificação do ciclo 3 · itens 5 e 6: escolha do .txt no zip', () =
     await expectReadError(named([tampered.buffer], 'x.zip'), 'invalid_zip');
   });
 });
+
+describe('ciclo 4 (orquestrador): eventos com ":" não contam como autores na escolha do .txt', () => {
+  it('um .txt de eventos "promoveu Equipe: X" não ganha da conversa de Ana e Bia', async () => {
+    const events = Array.from(
+      { length: 6 },
+      (_, i) => `01/01/2026 10:0${i} - Ana promoveu Equipe ${i}: Vendas a admin`,
+    ).join('\n');
+    const chat = [
+      '01/01/2026 10:00 - Ana: oi',
+      '01/01/2026 10:01 - Bia: oi',
+      '01/01/2026 10:02 - Ana: tudo?',
+    ].join('\n');
+    const file = await zipBlob({ 'a-eventos.txt': events, 'b-conversa.txt': chat });
+    const { text } = await readExport(file);
+    expect(text).toBe(chat);
+    expect(() => parseChat(text)).not.toThrow();
+  });
+});
