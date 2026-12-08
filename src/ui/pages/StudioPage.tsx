@@ -1,9 +1,12 @@
+import { useCallback, useState } from 'react';
 import type { Report } from '../../core/types.ts';
 import { useDocumentTitle } from '../layout/useDocumentTitle.ts';
 import type { ChatProcessor } from '../processing/useChatProcessor.ts';
 import { Link } from '../router/Link.tsx';
 import { isInternalClick } from '../router/router.ts';
 import { Studio } from '../studio/Studio.tsx';
+import { useSharedFile } from '../studio/useSharedFile.ts';
+import { checkFile } from '../studio/validateFile.ts';
 
 export interface StudioPageProps {
   /** Processador do `App` (vive acima das rotas: o processamento continua se a pessoa sair do Estúdio). */
@@ -23,6 +26,22 @@ export function StudioPage({ processor, report }: StudioPageProps) {
   useDocumentTitle('Estúdio');
   const { state, start, cancel, reset } = processor;
   const failed = state.status === 'error';
+  // Arquivo vindo do "Compartilhar" do Android (share target): passa pela mesma conferência do seletor
+  // (extensão e tamanho) e entra pelo mesmo `start`.
+  const [sharedError, setSharedError] = useState<string | null>(null);
+  const onSharedFile = useCallback(
+    (file: File) => {
+      const check = checkFile(file);
+      if (check.ok) {
+        setSharedError(null);
+        start(file);
+      } else {
+        setSharedError(check.message);
+      }
+    },
+    [start],
+  );
+  const shared = useSharedFile(onSharedFile);
 
   return (
     <Studio
@@ -36,6 +55,23 @@ export function StudioPage({ processor, report }: StudioPageProps) {
       onRetry={reset}
     >
       <div aria-live="polite">
+        {shared === 'loading' && <p className="studio-shared">Abrindo o arquivo compartilhado…</p>}
+        {sharedError && state.status === 'idle' && (
+          <section className="studio-notice sticker" aria-labelledby="studio-shared-title">
+            <h2 id="studio-shared-title">Esse arquivo compartilhado não serve</h2>
+            <p>{sharedError}</p>
+          </section>
+        )}
+        {shared === 'missing' && state.status === 'idle' && (
+          <section className="studio-notice sticker" aria-labelledby="studio-shared-title">
+            <h2 id="studio-shared-title">O arquivo compartilhado não chegou</h2>
+            <p>
+              Não encontramos uma conversa exportada (<code>.txt</code> ou <code>.zip</code>) no que foi
+              compartilhado. Tente de novo pelo WhatsApp em <em>Exportar conversa</em>, ou escolha o arquivo
+              aqui em cima.
+            </p>
+          </section>
+        )}
         {state.status !== 'processing' && report && (
           <section className="studio-notice sticker" aria-labelledby="studio-ready-title">
             <h2 id="studio-ready-title">
