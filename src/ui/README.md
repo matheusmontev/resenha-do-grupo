@@ -16,6 +16,10 @@ espaçamentos, movimento, "figurinha": borda grossa + sombra dura). Datas/horas:
 - `studio/` — `Studio` (componente controlado), `Dropzone`, `ExportGuide`, `validateFile.ts`.
 - `report/` — `ReportView({ report })` e as seções independentes em `report/sections/`
   (cada uma recebe só `{ report }`). Ordem/visibilidade das seções: `visibleSections()` em `report/helpers.ts`.
+- `story/` — modo story (T7). `<StoryButton report={…} />` abre o `<StoryViewer report onClose />` em tela cheia
+  (portal no `body`, `role="dialog"`): 6 telas montadas por `buildStoryCards(report)` (`cards.ts`, sem DOM).
+  `renderCard.ts` gera o PNG 1080 × 1920 (`renderCardPng`) e entrega com `shareOrDownload` (Web Share API com
+  `canShare({ files })`, senão download). Movimento: `usePrefersReducedMotion`.
 - `charts/` — `ColumnChart` (colunas) e `Heatmap` (7 × 24), SVG próprio com `role="img"` + `aria-label`.
 - `processing/` — `useChatProcessor` (cliente do Web Worker: progresso, cancelar, descartar mensagens
   antigas) e `createChatWorker` (o worker real). O hook mora no `App`, acima das rotas (U2, ver abaixo).
