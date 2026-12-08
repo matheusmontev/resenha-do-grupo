@@ -1,5 +1,5 @@
 {
-  // Núcleo puro (parser, estatísticas, troféus, link), Web Worker e mocks: SEM DOM.
+  // Núcleo puro (parser, estatísticas, troféus, link), Web Worker, service worker (src/sw.ts, src/pwa) e mocks: SEM DOM.
   // Roda no Web Worker e nos testes em Node. Usar `document`, `window`, `localStorage` etc. aqui
   // é erro de typecheck. A UI (com DOM) fica em tsconfig.app.json.
   "compilerOptions": {
@@ -27,6 +27,15 @@
     "noUncheckedSideEffectImports": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/core", "src/worker", "src/mocks", "src/**/*.test.ts", "tests/**/*.ts", "tests/fixtures"],
+  "include": [
+    "src/core",
+    "src/worker",
+    "src/mocks",
+    "src/pwa",
+    "src/sw.ts",
+    "src/**/*.test.ts",
+    "tests/**/*.ts",
+    "tests/fixtures"
+  ],
   "exclude": ["tests/setup-ui.ts"]
 }
