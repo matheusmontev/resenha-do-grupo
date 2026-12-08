@@ -90,12 +90,15 @@ describe('readExport: .zip', () => {
 
   it('zip renomeado (sem extensão, fora do padrão): o título vem do .txt de dentro', async () => {
     const file = await zipBlob(
-      { 'Conversa do WhatsApp com Kit festa 🎉.txt': CHAT, 'IMG-20260101-WA0001.jpg': new Uint8Array([1]) },
-      'Kit festa mídia ',
+      {
+        'Conversa do WhatsApp com Grupo Exemplo 🎉.txt': CHAT,
+        'IMG-20260101-WA0001.jpg': new Uint8Array([1]),
+      },
+      'exportacao renomeada ',
     );
     const { text, sourceName } = await readExport(file);
-    expect(sourceName).toBe('Conversa do WhatsApp com Kit festa 🎉.txt');
-    expect(parseChat(text, { sourceName }).title).toBe('Kit festa 🎉');
+    expect(sourceName).toBe('Conversa do WhatsApp com Grupo Exemplo 🎉.txt');
+    expect(parseChat(text, { sourceName }).title).toBe('Grupo Exemplo 🎉');
   });
 
   it('zip com nome no padrão: o nome do .zip continua valendo', async () => {

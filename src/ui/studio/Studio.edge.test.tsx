@@ -66,7 +66,7 @@ describe('Studio: casos extras (testador)', () => {
   });
 
   describe('arquivo acima de 100 MB: confirmação', () => {
-    const big = () => makeFile('Kit festa mídia', LARGE_FILE_BYTES + 1);
+    const big = () => makeFile('exportacao-com-midia', LARGE_FILE_BYTES + 1);
 
     it('mostra o aviso com nome e tamanho e só envia depois de "Continuar mesmo assim"', () => {
       const { onFile } = renderStudio();
@@ -75,7 +75,7 @@ describe('Studio: casos extras (testador)', () => {
       expect(onFile).not.toHaveBeenCalled();
       const dialog = screen.getByRole('alertdialog', { name: /Arquivo pesadão/ });
       expect(dialog).toHaveAttribute('aria-modal', 'true');
-      expect(dialog).toHaveAccessibleDescription(/“Kit festa mídia” tem 100 MB, mais de 100 MB/);
+      expect(dialog).toHaveAccessibleDescription(/“exportacao-com-midia” tem 100 MB, mais de 100 MB/);
       expect(dialog).toHaveAccessibleDescription(/pode ficar lento ou até travar/);
       expect(screen.getByRole('button', { name: 'Cancelar' })).toHaveFocus();
       fireEvent.click(screen.getByRole('button', { name: 'Continuar mesmo assim' }));
