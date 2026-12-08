@@ -38,6 +38,15 @@ function generate(count: number, platform: Variant): string {
       );
     } else if (platform === 'ios-lrm') {
       out.push(`${LRM}[${date}, ${time}:${pad(d.getUTCSeconds())}] ${author}: ${LRM}imagem ocultada`);
+    } else if (platform === 'android-prefix') {
+      // Verificação do ciclo 3, item 7: mensagens e mil nomes de eventos com a mesma chave ("Equipe").
+      const who = i % 2 === 0 ? 'Equipe' : 'Ana Lima';
+      out.push(`${date} ${time} - ${who}: Departamento Comercial Unidade Regional Aviso do dia`);
+      if (i % 100 === 0) {
+        out.push(
+          `${date} ${time} - Ana Lima adicionou Equipe: Departamento Comercial Unidade Regional ${i / 100}`,
+        );
+      }
     } else if (platform === 'android' || platform === 'android-colon') {
       out.push(`${date} ${time} - ${author}: ${body}`);
       if (i % 5000 === 0) out.push(`${date} ${time} - ${author} saiu`);
@@ -52,14 +61,14 @@ function generate(count: number, platform: Variant): string {
   return out.join('\n');
 }
 
-type Variant = 'android' | 'ios' | 'android-12h' | 'ios-lrm' | 'android-colon';
+type Variant = 'android' | 'ios' | 'android-12h' | 'ios-lrm' | 'android-colon' | 'android-prefix';
 
 /**
  * Meta: 100 mil mensagens em < 1 s (medido e informado no log). O teste usa o MELHOR de 3 execuções e um
  * limite de 2 s para não ficar instável numa máquina de CI ocupada (P5).
  */
 describe('desempenho', () => {
-  it.each(['android', 'ios', 'android-12h', 'ios-lrm', 'android-colon'] as const)(
+  it.each(['android', 'ios', 'android-12h', 'ios-lrm', 'android-colon', 'android-prefix'] as const)(
     '100 mil mensagens (%s): meta de 1 s, limite de 2 s no teste',
     (platform) => {
       const text = generate(100_000, platform);
@@ -76,7 +85,7 @@ describe('desempenho', () => {
       }
       console.info(`[desempenho] ${platform}: melhor de 3 = ${best.toFixed(0)} ms (meta 1000 ms)`);
       expect(messages).toBe(100_000);
-      expect(participants).toBe(NAMES.length);
+      expect(participants).toBe(platform === 'android-prefix' ? 2 : NAMES.length);
       expect(best).toBeLessThan(2000);
     },
     30_000,

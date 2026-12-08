@@ -180,6 +180,11 @@ const RULES: Rule[] = [
 
 const ENCRYPTION = /criptografia de ponta a ponta/i;
 const SECURITY_CODE = /c[óo]digo de seguran[çc]a/i;
+/**
+ * Aviso do app sobre o próprio grupo ("Armazenamento de mídia deste grupo foi atualizado"): sem pessoa no
+ * começo, cita "deste grupo"/"desta comunidade". Último recurso, depois das regras com pessoa.
+ */
+const GROUP_NOTICE = /\b(?:deste|neste) grupo\b|\b(?:desta|nesta) comunidade\b/i;
 
 /**
  * Mesma regra com o grupo guloso `(.+)`: acha a ÚLTIMA ocorrência do verbo em tempo linear. Usada uma
@@ -218,6 +223,7 @@ export function matchSystemRules(s: string): SystemMatch | null {
     if (last) return last;
   }
   if (SECURITY_CODE.test(s)) return { kind: 'security_code_changed' };
+  if (GROUP_NOTICE.test(s)) return { kind: 'other' };
   return null;
 }
 

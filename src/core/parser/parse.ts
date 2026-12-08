@@ -113,6 +113,46 @@ function splitAuthor(rest: string): { author: string; content: string } | null {
   return null;
 }
 
+/** Marcador provisório de contato sem nome (nunca sai do parser: vira "Contato sem nome…"). */
+const UNNAMED_TOKEN = String.fromCharCode(0) + 'sem-nome:';
+
+/** Nome normalizado para comparar (invisíveis, espaços duros e repetidos); atalho sem alocação. */
+function normName(s: string): string {
+  return hasSpecialChars(s) || s.includes('  ') ? cleanName(s) : s.trim();
+}
+
+/** `true` se o resto da linha tem estrutura de mensagem ("Nome: …") ou de evento conhecido. */
+function looksLikeEntry(rest: string): boolean {
+  const s = stripBidi(rest).trim();
+  return s.indexOf(': ') > 0 || classifySystem(s) !== null || isEnglishSystemLine(s);
+}
+
+/**
+ * Procura, no começo de `rest`, o MAIOR nome com ": " conhecido seguido de ": " (`colonAt`) ou, se não
+ * houver, um seguido de espaço (`spaceAt`, candidato a linha de sistema). Só testa os prefixos que
+ * terminam nesses separadores, até o tamanho do maior nome (+ folga para invisíveis): custo limitado
+ * por linha, qualquer que seja o número de nomes.
+ */
+function findColonName(
+  rest: string,
+  firstCut: number,
+  maxName: number,
+  known: ReadonlySet<string>,
+): { colonAt: number; spaceAt: number } {
+  let colonAt = -1;
+  let spaceAt = -1;
+  const limit = Math.min(rest.length, maxName + 16);
+  for (let i = firstCut + 2; i <= limit; i++) {
+    const c = rest.charCodeAt(i);
+    const colon = c === 58 && (i + 1 === rest.length || rest.charCodeAt(i + 1) === 32);
+    if (!colon && c !== 32 && i !== rest.length) continue;
+    if (!known.has(normName(rest.slice(0, i)))) continue;
+    if (colon) colonAt = i;
+    else if (c === 32) spaceAt = i;
+  }
+  return { colonAt, spaceAt: colonAt >= 0 ? -1 : spaceAt };
+}
+
 function finishMessage(d: Draft): Message {
   // O marcador de edição fica no fim da mensagem INTEIRA (depois das continuações).
   const { text, edited } = stripEdited(d.lines.join('\n'));
@@ -169,7 +209,10 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
 
   // ---- 1ª passada: cabeçalhos válidos e indícios de formato/idioma ----
   const heads: Head[] = [];
-  /** Linhas com cara de cabeçalho que só são válidas lidas como mm/dd (2º campo > 12). */
+  /**
+   * Linhas só válidas lidas como mm/dd (2º campo > 12) e com estrutura de mensagem ou evento ("Nome: …"
+   * ou linha de sistema conhecida). "03/15/2026 10:00 - Keynote" numa agenda colada é texto e não conta.
+   */
   let monthFirst = 0;
   for (let i = 0; i < total; i++) {
     if ((i & 255) === 0) report((i / total) * 0.6);
@@ -178,7 +221,7 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
     const header = matchHeader(clean(original, special), platform);
     if (header === null) continue;
     if (!header.ok) {
-      if (header.reason === 'month_first') monthFirst++;
+      if (header.reason === 'month_first' && looksLikeEntry(header.rest)) monthFirst++;
       continue;
     }
     const c0 = original.charCodeAt(0);
@@ -203,20 +246,20 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
   // P9: nomes completos com ": " citados em eventos ("Ana adicionou Equipe: Vendas"), para separar o
   // autor certo em "Equipe: Vendas: oi". Índice pelo trecho antes do 1º ": " (o mesmo que `splitAuthor`
   // devolve como autor), sem repetição: a busca por cabeçalho é uma consulta ao `Map`.
-  const colonIndex = new Map<string, string[]>();
-  const colonSeen = new Set<string>();
+  const colonNames = new Set<string>();
+  const colonKeys = new Set<string>();
+  let maxColonName = 0;
   const collectColonNames = (line: string): void => {
     if (!line.includes(': ')) return; // atalho: sem ": " não há nome com ": "
     const m = classifySystem(stripBidi(line));
-    for (const name of [m?.actor, ...(m?.targets ?? [])]) {
-      if (name === undefined || colonSeen.has(name)) continue;
+    for (const raw of [m?.actor, ...(m?.targets ?? [])]) {
+      if (raw === undefined) continue;
+      const name = cleanName(raw);
       const cut = name.indexOf(': ');
-      if (cut <= 0) continue;
-      colonSeen.add(name);
-      const key = name.slice(0, cut);
-      const list = colonIndex.get(key);
-      if (list === undefined) colonIndex.set(key, [name]);
-      else list.push(name);
+      if (cut <= 0 || colonNames.has(name)) continue;
+      colonNames.add(name);
+      colonKeys.add(name.slice(0, cut));
+      maxColonName = Math.max(maxColonName, raw.length);
     }
   };
   // Android: o "autor" bruto (antes do 1º ": ") é uma frase de sistema ("Ana adicionou Equipe") ou tem
@@ -252,7 +295,6 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
       collectColonNames(split.content);
     }
   }
-  for (const list of colonIndex.values()) list.sort((a, b) => b.length - a.length);
   const frequentAuthor = (raw: string): boolean => {
     const n = rawAuthorCount.get(raw) ?? 0;
     return n >= 10 && n >= 0.02 * heads.length;
@@ -266,15 +308,18 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
   let lastRenamed: string | undefined;
   let createdName: string | undefined;
 
-  /** Nomes só com invisíveis (ex.: U+200F): "Contato sem nome", "Contato sem nome 2"… na ordem do arquivo. */
-  let unnamed = 0;
+  /**
+   * Nomes só com invisíveis (ex.: U+200F) recebem um marcador provisório, na ordem do arquivo. No fim,
+   * cada um vira "Contato sem nome", "Contato sem nome 2"…, pulando rótulos que já são nome de alguém.
+   */
+  const unnamedTokens: string[] = [];
   const cleanAuthor = (raw: string): string => {
     let name = names.get(raw);
     if (name === undefined) {
       name = cleanName(raw);
       if (name === '') {
-        unnamed++;
-        name = unnamed === 1 ? UNNAMED_CONTACT : `${UNNAMED_CONTACT} ${unnamed}`;
+        name = `${UNNAMED_TOKEN}${unnamedTokens.length}`;
+        unnamedTokens.push(name);
       }
       names.set(raw, name);
     }
@@ -303,25 +348,19 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
     let draft: Draft | null = null;
 
     // P9: nome com ": " já conhecido no começo da linha. "Equipe: Vendas: oi" → autor "Equipe: Vendas";
-    // "Equipe: Vendas saiu" → linha de sistema.
-    const candidates = split === null ? undefined : colonIndex.get(split.author);
-    if (candidates !== undefined) {
-      for (const n of candidates) {
-        if (!rest.startsWith(n)) continue;
-        const after = rest.slice(n.length);
-        if (after.startsWith(': ') || after === ':') {
-          split = { author: n, content: after.slice(2) };
-          break;
-        }
-        if (after.startsWith(' ')) {
-          const raw = stripBidi(rest).trim();
-          const match = classifySystem(raw);
-          if (match !== null) {
-            portuguese++;
-            events = pushEvents(ts, raw, match);
-            split = null;
-            break;
-          }
+    // "Equipe: Vendas saiu" → linha de sistema. Só olha linhas cujo 1º trecho é chave de algum nome, e só
+    // os prefixos que terminam em ": " ou espaço até o tamanho do maior nome: consultas a um `Set`.
+    if (split !== null && colonKeys.has(normName(split.author))) {
+      const found = findColonName(rest, split.author.length, maxColonName, colonNames);
+      if (found.colonAt >= 0) {
+        split = { author: rest.slice(0, found.colonAt), content: rest.slice(found.colonAt + 2) };
+      } else if (found.spaceAt >= 0) {
+        const raw = stripBidi(rest).trim();
+        const match = classifySystem(raw);
+        if (match !== null) {
+          portuguese++;
+          events = pushEvents(ts, raw, match);
+          split = null;
         }
       }
     }
@@ -337,13 +376,16 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
       events = pushEvents(ts, raw, match ?? { kind: 'other' });
     } else if (platform === 'android') {
       // "Ana fixou uma mensagem: …", "Ana promoveu Equipe: Vendas a admin": o "autor" bruto tem verbo de
-      // sistema. Vale o modelo completo de `classifySystem` sobre a linha inteira (ou, se o "autor" já é uma
-      // frase de sistema completa, sobre ele), salvo participante frequente.
-      if (authorMaybeSystem(split.author) && !frequentAuthor(split.author)) {
+      // sistema. Primeiro o modelo completo de `classifySystem` sobre a linha inteira (vale mesmo que a
+      // linha se repita); só o recurso de olhar apenas o "autor" ("Zé que saiu: oi") exige que esse
+      // "autor" não seja um participante frequente.
+      if (authorMaybeSystem(split.author)) {
         const raw = stripBidi(rest).trim();
         const match =
           classifySystem(raw) ??
-          (isSystemPhrase(split.author) ? classifySystem(stripBidi(split.author)) : null);
+          (isSystemPhrase(split.author) && !frequentAuthor(split.author)
+            ? classifySystem(stripBidi(split.author))
+            : null);
         if (match !== null) {
           portuguese++;
           events = pushEvents(ts, raw, match);
@@ -401,10 +443,9 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
     }
   }
 
-  // iPhone (P8): linha com U+200E que o parser não conhece vira evento `other` só quando quem assina não
-  // é uma pessoa: não tem nenhuma mensagem comum e não aparece como ator/alvo de nenhum evento. Assim o
-  // nome do grupo nunca vira participante por causa de um aviso novo, e a fala de quem tem o mesmo nome
-  // do grupo (mas é citado em eventos ou fala normalmente) continua mensagem.
+  // iPhone (P8): linha com U+200E que o parser não conhece é FALA, salvo evidência de que quem assina é o
+  // grupo: o nome bate com o título do nome do arquivo e esse nome não é de uma pessoa (nenhuma mensagem
+  // comum, nunca ator/alvo de evento). Avisos conhecidos já viraram evento por `classifySystem`.
   const realAuthors = new Set<string>();
   const personNames = new Set<string>();
   for (const e of entries) {
@@ -418,6 +459,26 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
     }
   }
   const fileTitle = titleFromFileName(options.sourceName);
+  const signedByGroup = (author: string): boolean =>
+    fileTitle !== undefined && author === fileTitle && !realAuthors.has(author) && !personNames.has(author);
+
+  // Rótulos dos contatos sem nome (item 10 / E8): não colidem com nenhum nome visível da conversa.
+  const labels = new Map<string, string>();
+  if (unnamedTokens.length > 0) {
+    const used = new Set<string>(personNames);
+    for (const e of entries) if (e.type === 'message') used.add(e.draft.author);
+    let n = 1;
+    for (const token of unnamedTokens) {
+      let label = n === 1 ? UNNAMED_CONTACT : `${UNNAMED_CONTACT} ${n}`;
+      while (used.has(label)) {
+        n++;
+        label = `${UNNAMED_CONTACT} ${n}`;
+      }
+      labels.set(token, label);
+      used.add(label);
+      n++;
+    }
+  }
 
   const messages: Message[] = [];
   const events: SystemEvent[] = [];
@@ -428,10 +489,12 @@ export function parseChat(text: string, options: ParseOptions = {}): ParsedChat 
       continue;
     }
     const d = e.draft;
-    if (d.unknownSystem && !realAuthors.has(d.author) && !personNames.has(d.author)) {
+    if (d.unknownSystem && signedByGroup(d.author)) {
       events.push({ ts: d.ts, kind: 'other', raw: d.lines.join('\n').trim() });
       continue;
     }
+    const label = labels.get(d.author);
+    if (label !== undefined) d.author = label;
     const message = finishMessage(d);
     // Idioma (P7): marcadores avaliados sobre a mensagem inteira, já reunida.
     if (message.kind !== 'text') portuguese++;

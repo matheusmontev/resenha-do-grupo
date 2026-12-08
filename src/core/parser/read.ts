@@ -35,8 +35,6 @@ export interface ReadLimits {
 export const DEFAULT_MAX_FILE_BYTES = 1024 * 1024 * 1024;
 export const DEFAULT_MAX_TEXT_BYTES = 200 * 1024 * 1024;
 
-/** Cabeçalhos plausíveis para um `.txt` parecer conversa (uma conversa tem pelo menos 2 mensagens). */
-const MIN_CHAT_SCORE = 2;
 /** Quantos `.txt` do zip comparar, no máximo. */
 const MAX_ZIP_CANDIDATES = 10;
 /** Quantas linhas do começo olhar para medir se um texto parece conversa do WhatsApp. */
@@ -81,13 +79,22 @@ export function decodeText(bytes: Uint8Array): DecodedText {
   }
 }
 
+/** Quanto um texto parece conversa do WhatsApp (amostra das primeiras linhas). */
+export interface ChatScore {
+  /** Autores distintos em cabeçalhos de mensagem válidos ("Nome: …"). */
+  authors: number;
+  /** Cabeçalhos plausíveis: data/hora válida + "Nome: " ou linha de sistema conhecida. */
+  heads: number;
+}
+
 /**
- * Quantas das primeiras linhas são cabeçalho de mensagem plausível: data/hora válida seguida de
- * "Nome: " ou de uma linha de sistema conhecida. Usado para escolher o `.txt` da conversa dentro do zip
- * (uma anotação com uma data no começo não ganha de uma conversa).
+ * Mede, nas primeiras linhas (mesmos separadores do parser), quantos autores distintos e quantos
+ * cabeçalhos plausíveis o texto tem. Usado para escolher o `.txt` da conversa dentro do zip: anotações
+ * com datas (um autor só) não ganham de uma conversa.
  */
-export function chatScore(text: string): number {
-  let score = 0;
+export function chatScore(text: string): ChatScore {
+  const authors = new Set<string>();
+  let heads = 0;
   for (const raw of text.split(LINE_BREAK, SAMPLE_LINES)) {
     const line = hasSpecialChars(raw) ? stripLeadingBidi(normalizeSpaces(raw)) : raw;
     const platform = detectPlatform(line);
@@ -95,9 +102,15 @@ export function chatScore(text: string): number {
     const header = matchHeader(line, platform);
     if (header === null || !header.ok) continue;
     const rest = stripBidi(header.rest);
-    if (rest.indexOf(': ') > 0 || classifySystem(rest) !== null) score++;
+    const colon = rest.indexOf(': ');
+    if (colon > 0) {
+      heads++;
+      authors.add(rest.slice(0, colon).trim());
+    } else if (classifySystem(rest) !== null) {
+      heads++;
+    }
   }
-  return score;
+  return { authors: authors.size, heads };
 }
 
 function baseName(path: string): string {
@@ -219,46 +232,41 @@ async function readZip(bytes: Uint8Array, maxTextBytes: number): Promise<Decoded
   if (candidates.length === 0) throw new ParseError('zip_without_txt');
   candidates.sort((a, b) => b.priority - a.priority || b.size - a.size);
 
-  let best: DecodedText | null = null;
-  let bestScore = 0;
-  let bestPriority = 0;
-  let fallback: DecodedText | null = null;
+  // Escolha (itens 5 e 6 da verificação do ciclo 3): o `.txt` com cabeçalhos plausíveis e mais autores
+  // distintos; o nome (ordem de prioridade) só desempata. O CRC32 só é conferido no `.txt` escolhido: um
+  // `.txt` irrelevante corrompido (ou grande demais para o orçamento) não impede abrir a conversa.
+  type Picked = { decoded: DecodedText; data: Uint8Array; entry: JSZip.JSZipObject; score: ChatScore };
+  let best: Picked | null = null;
+  let fallback: Picked | null = null;
+  let firstError: unknown = null;
   let budget = 2 * maxTextBytes;
-  const tried = candidates.slice(0, MAX_ZIP_CANDIDATES);
-  for (let i = 0; i < tried.length; i++) {
-    const candidate = tried[i];
-    if (candidate === undefined) continue;
-    const { entry, priority } = candidate;
+  for (const { entry } of candidates.slice(0, MAX_ZIP_CANDIDATES)) {
     let data: Uint8Array;
     try {
       data = await inflateWithLimit(entry, Math.min(maxTextBytes, budget));
     } catch (err) {
-      // O 1º candidato grande demais é erro; os seguintes só não cabem no orçamento e ficam de fora.
-      if (i > 0 && err instanceof ParseError && err.code === 'too_large') continue;
-      throw err;
+      firstError ??= err;
+      continue;
     }
     budget -= data.length;
-    // Integridade: o JSZip confere o tamanho, mas não o CRC32 no modo em fluxo; conferimos aqui.
-    const crc = declaredCrc(entry);
-    if (crc !== null && crc32(data) !== crc) throw new ParseError('invalid_zip');
     const decoded = decodeText(data);
     if (isBlank(decoded.text)) continue;
-    fallback ??= decoded;
     const score = chatScore(decoded.text);
-    // Parece conversa: ≥ 2 cabeçalhos plausíveis. Entre os que parecem, vence a prioridade do nome; os
-    // candidatos vêm em ordem de prioridade, então só um de mesma prioridade com mais cabeçalhos troca.
-    // Se nenhum parece, fica o de mais cabeçalhos (> 0).
-    const looksBetter =
-      bestScore >= MIN_CHAT_SCORE
-        ? score >= MIN_CHAT_SCORE && priority === bestPriority && score > bestScore
-        : score > bestScore;
-    if (looksBetter) {
-      best = decoded;
-      bestScore = score;
-      bestPriority = priority;
-    }
+    const picked = { decoded, data, entry, score };
+    fallback ??= picked;
+    if (score.heads === 0) continue;
+    // Os candidatos vêm em ordem de prioridade do nome: no empate de autores, fica o que veio antes.
+    if (best === null || score.authors > best.score.authors) best = picked;
   }
-  return best ?? fallback ?? { text: '', encoding: 'utf-8' };
+  const chosen = best ?? fallback;
+  if (chosen === null) {
+    if (firstError !== null) throw firstError;
+    return { text: '', encoding: 'utf-8' };
+  }
+  // Integridade: o JSZip confere o tamanho, mas não o CRC32 no modo em fluxo; conferimos aqui.
+  const crc = declaredCrc(chosen.entry);
+  if (crc !== null && crc32(chosen.data) !== crc) throw new ParseError('invalid_zip');
+  return chosen.decoded;
 }
 
 /**

@@ -307,3 +307,45 @@ describe('ciclo 3 · item 7: limite de texto conferido antes de ler o arquivo', 
     expect(readAll()).toBe(true);
   });
 });
+
+describe('verificação do ciclo 3 · itens 5 e 6: escolha do .txt no zip', () => {
+  const RITA = ['01/03/2026 09:00 - Rita: Oi', '01/03/2026 09:01 - Rita: anotação'].join('\n');
+  const TRIO = [
+    '01/03/2026 10:00 - Ana: oi',
+    '01/03/2026 10:01 - Bia: olá',
+    '01/03/2026 10:02 - Ana: tudo bem?',
+  ].join('\n');
+
+  it('_chat.txt com anotações de uma pessoa só perde para a conversa de duas pessoas', async () => {
+    const out = await readExport(await zipBlob({ '_chat.txt': RITA, 'conversa.txt': TRIO }));
+    expect(out.text).toBe(TRIO);
+  });
+
+  it('empate em autores distintos: o nome (_chat.txt) desempata', async () => {
+    const out = await readExport(await zipBlob({ 'conversa.txt': TRIO + '\n' + TRIO, '_chat.txt': CHAT }));
+    expect(out.text).toBe(CHAT);
+  });
+
+  it('.txt irrelevante com CRC errado não impede abrir a conversa', async () => {
+    const zip = new JSZip();
+    zip.file('_chat.txt', CHAT, { compression: 'STORE' });
+    zip.file('notas.txt', 'lembrete qualquer', { compression: 'STORE' });
+    const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' });
+    const at = new TextDecoder('latin1').decode(bytes).indexOf('lembrete');
+    expect(at).toBeGreaterThan(0);
+    const tampered = bytes.slice();
+    tampered[at] = 'X'.charCodeAt(0);
+    await expect(readExport(named([tampered.buffer], 'x.zip'))).resolves.toMatchObject({ text: CHAT });
+  });
+
+  it('CRC errado no .txt escolhido continua invalid_zip', async () => {
+    const zip = new JSZip();
+    zip.file('_chat.txt', CHAT, { compression: 'STORE' });
+    zip.file('notas.txt', 'lembrete qualquer', { compression: 'STORE' });
+    const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' });
+    const at = new TextDecoder('latin1').decode(bytes).indexOf('Bia: ol');
+    const tampered = bytes.slice();
+    tampered[at] = 'X'.charCodeAt(0);
+    await expectReadError(named([tampered.buffer], 'x.zip'), 'invalid_zip');
+  });
+});

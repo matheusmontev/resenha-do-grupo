@@ -602,7 +602,22 @@ describe('ciclo 2 · item 4: sinais de sistema no iPhone', () => {
     expect(chat.events.map((e) => e.kind)).toEqual(['created']);
   });
 
-  it('linha desconhecida com U+200E, assinada pelo grupo, que fala de um participante → evento', () => {
+  it('aviso desconhecido com U+200E assinado pelo título do arquivo → evento', () => {
+    const chat = parseOk(
+      join(
+        I('08:00:00', `Meu Grupo: ${LRM}Ana fez algo novo que o parser não conhece`, true),
+        I('08:00:01', 'Ana: oi'),
+        I('08:00:02', 'Bia: oi'),
+      ),
+      'WhatsApp Chat - Meu Grupo.zip',
+    );
+    expect(chat.participants).toEqual(['Ana', 'Bia']);
+    expect(chat.events).toEqual([
+      { ts: utc(2026, 1, 1, 8, 0, 0), kind: 'other', raw: 'Ana fez algo novo que o parser não conhece' },
+    ]);
+  });
+
+  it('sem título no arquivo nem modelo de aviso, a linha marcada é fala (limitação P6)', () => {
     const chat = parseOk(
       join(
         I('08:00:00', `Meu Grupo: ${LRM}Ana fez algo novo que o parser não conhece`, true),
@@ -610,10 +625,7 @@ describe('ciclo 2 · item 4: sinais de sistema no iPhone', () => {
         I('08:00:02', 'Bia: oi'),
       ),
     );
-    expect(chat.participants).toEqual(['Ana', 'Bia']);
-    expect(chat.events).toEqual([
-      { ts: utc(2026, 1, 1, 8, 0, 0), kind: 'other', raw: 'Ana fez algo novo que o parser não conhece' },
-    ]);
+    expect(chat.participants).toContain('Meu Grupo');
   });
 
   it('linha desconhecida com U+200E de quem também fala normalmente continua mensagem (P8)', () => {
@@ -1123,5 +1135,142 @@ describe('ciclo 3 · item 10: nome só com invisíveis', () => {
   it('nome com letras e invisíveis nas pontas só perde os invisíveis', () => {
     const chat = parseOk(join(A('10:00', `${RLM}Ana${RLM}: a`), A('10:01', 'Bia: b')));
     expect(chat.participants).toEqual(['Ana', 'Bia']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Verificação do ciclo 3 (Codex): reproduções exatas e casos vizinhos.
+// ---------------------------------------------------------------------------
+
+describe('verificação do ciclo 3 · 1: datas mm/dd citadas sem estrutura de mensagem', () => {
+  it('três anotações "03/1x/2026 hh:mm - texto" dentro de uma mensagem dd/mm continuam texto', () => {
+    const chat = parseOk(
+      join(
+        '15/03/2026 09:00 - Ana: Agenda dos EUA:',
+        '03/15/2026 10:00 - Keynote',
+        '03/16/2026 11:00 - Painel',
+        '03/17/2026 12:00 - Workshop',
+        '15/03/2026 09:01 - Bia: Valeu',
+      ),
+    );
+    expect(chat.messages[0]?.text.split('\n')).toHaveLength(4);
+  });
+
+  it('exportação mm/dd com "Nome: …" continua recusada', () => {
+    expectParseError(
+      () =>
+        parseChat(
+          join(
+            '01/02/2026 10:00 - Alice: hi',
+            '01/13/2026 10:00 - Bob: hey',
+            '01/14/2026 10:00 - Alice left',
+            '01/15/2026 10:00 - Bob: bye',
+          ),
+        ),
+      'unsupported_language',
+    );
+  });
+});
+
+describe('verificação do ciclo 3 · 2: fala marcada com U+200E no iPhone', () => {
+  const RLM = String.fromCharCode(0x200f);
+
+  it('Ana: ‎Olá | Bia: Oi (só conteúdo marcado) → dupla', () => {
+    const chat = parseOk(join(I('10:00:00', `Ana: ${LRM}Olá`), I('10:00:01', 'Bia: Oi')));
+    expect(chat.participants).toEqual(['Ana', 'Bia']);
+  });
+
+  it('‎[…] Ana: Você chegou cedo! | Bia: Oi → dupla', () => {
+    const chat = parseOk(join(I('10:00:00', 'Ana: Você chegou cedo!', true), I('10:00:01', 'Bia: Oi')));
+    expect(chat.participants).toEqual(['Ana', 'Bia']);
+  });
+
+  it('"Bia criou o grupo \\"Ana\\"" antes da fala marcada de Ana não apaga a fala', () => {
+    const chat = parseOk(
+      join(
+        I('10:00:00', `Ana: ${LRM}Bia criou o grupo "Ana"`, true),
+        I('10:00:01', `Ana: ${LRM}Olá`, true),
+        I('10:00:02', 'Bia: Oi'),
+      ),
+    );
+    expect(chat.participants).toEqual(['Ana', 'Bia']);
+    expect(chat.events.map((e) => e.kind)).toEqual(['created']);
+  });
+
+  it('fala marcada de autora só com U+200F → "Contato sem nome"', () => {
+    const chat = parseOk(join(I('10:00:00', `${RLM}: ${LRM}Olá`, true), I('10:00:01', 'Bia: Oi')));
+    expect(chat.participants).toEqual(['Bia', 'Contato sem nome']);
+  });
+
+  it('aviso que cita "deste grupo" com U+200E continua evento (vizinho)', () => {
+    const chat = parseOk(
+      join(
+        I('10:00:00', `Grupo X: ${LRM}As mensagens deste grupo agora ficam salvas por 90 dias`, true),
+        I('10:00:01', 'Ana: oi'),
+        I('10:00:02', 'Bia: oi'),
+      ),
+    );
+    expect(chat.participants).toEqual(['Ana', 'Bia']);
+    expect(chat.events.map((e) => e.kind)).toEqual(['other']);
+  });
+});
+
+describe('verificação do ciclo 3 · 3: evento repetido com nome com ":"', () => {
+  it('dez "Ana promoveu Equipe: Vendas a admin" → dez eventos, sem autor fictício', () => {
+    const promos = Array.from({ length: 10 }, (_, k) =>
+      A(`10:${String(k + 2).padStart(2, '0')}`, 'Ana promoveu Equipe: Vendas a admin'),
+    );
+    const chat = parseOk(join(A('10:00', 'Ana: oi'), A('10:01', 'Bia: oi'), ...promos));
+    expect(chat.participants).toEqual(['Ana', 'Bia']);
+    expect(chat.events).toHaveLength(10);
+    expect(new Set(chat.events.map((e) => `${e.kind}|${e.actor}|${e.target}`))).toEqual(
+      new Set(['admin_changed|Ana|Equipe: Vendas']),
+    );
+  });
+});
+
+describe('verificação do ciclo 3 · 4: nome com ":" e U+200F no autor', () => {
+  it('‏Equipe: Vendas: Oi → autor "Equipe: Vendas"', () => {
+    const RLM = String.fromCharCode(0x200f);
+    const chat = parseOk(
+      join(
+        A('10:00', 'Ana adicionou Equipe: Vendas'),
+        A('10:01', `${RLM}Equipe: Vendas: Oi`),
+        A('10:02', 'Ana: Olá'),
+      ),
+    );
+    expect(chat.messages[0]).toMatchObject({ author: 'Equipe: Vendas', text: 'Oi' });
+    expect(chat.participants).toEqual(['Ana', 'Equipe: Vendas']);
+  });
+
+  it('nomes com o mesmo começo: só o nome inteiro conhecido separa o autor', () => {
+    const chat = parseOk(
+      join(
+        A('10:00', 'Ana adicionou Equipe: Comercial 1'),
+        A('10:01', 'Ana adicionou Equipe: Comercial 2'),
+        A('10:02', 'Equipe: Comercial 2: oi'),
+        A('10:03', 'Equipe: Comercial Aviso do dia: reunião'),
+        A('10:04', 'Ana: ok'),
+      ),
+    );
+    expect(chat.messages.map((m) => [m.author, m.text])).toEqual([
+      ['Equipe: Comercial 2', 'oi'],
+      ['Equipe', 'Comercial Aviso do dia: reunião'],
+      ['Ana', 'ok'],
+    ]);
+  });
+});
+
+describe('verificação do ciclo 3 · 8: "Contato sem nome" não colide com contato literal', () => {
+  it('‏: Oi | Contato sem nome: Olá → dois participantes distintos', () => {
+    const RLM = String.fromCharCode(0x200f);
+    const chat = parseOk(join(A('10:00', `${RLM}: Oi`), A('10:01', 'Contato sem nome: Olá')));
+    expect(chat.messages.map((m) => m.author)).toEqual(['Contato sem nome 2', 'Contato sem nome']);
+  });
+
+  it('sem contato literal, o rótulo continua "Contato sem nome"', () => {
+    const RLM = String.fromCharCode(0x200f);
+    const chat = parseOk(join(A('10:00', `${RLM}: Oi`), A('10:01', 'Bia: Olá')));
+    expect(chat.participants).toEqual(['Bia', 'Contato sem nome']);
   });
 });
