@@ -2,7 +2,7 @@
  * Atende um pedido do worker: roda o pipeline e responde com `progress`, depois `done` ou `error`.
  * Separado do `worker.ts` para ser testado em Node e reaproveitado pelo worker falso dos testes de UI.
  */
-import { processExport, toProcessError, type ProcessResult } from './pipeline.ts';
+import { ProgressDeliveryFailure, processExport, toProcessError, type ProcessResult } from './pipeline.ts';
 import {
   PROCESS_ERROR_MESSAGES,
   isWorkerRequest,
@@ -51,7 +51,13 @@ export async function handleRequest(request: unknown, post: Post): Promise<void>
   let result: ProcessResult;
   try {
     result = await processExport(file, {
-      onProgress: ({ stage, percent }) => post({ type: 'progress', jobId, stage, percent }),
+      onProgress: ({ stage, percent }) => {
+        try {
+          post({ type: 'progress', jobId, stage, percent });
+        } catch (cause) {
+          throw new ProgressDeliveryFailure({ cause });
+        }
+      },
     });
   } catch (error) {
     deliverError(post, jobId, toProcessError(error));

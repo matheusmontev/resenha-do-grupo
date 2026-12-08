@@ -13,6 +13,10 @@ type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isStr = (v: unknown): v is string => typeof v === 'string';
+/** Timestamp que o `Date` aceita (|ts| ≤ 8,64e15 ms): um número finito fora disso quebra a formatação. */
+const MAX_DATE_MS = 8.64e15;
+const isTs = (v: unknown): v is number => isNum(v) && Math.abs(v) <= MAX_DATE_MS;
+const hasTs = (v: unknown, keys: readonly string[]): v is Rec => isRec(v) && keys.every((k) => isTs(v[k]));
 /**
  * Lista DENSA: confere cada índice de 0 a `length - 1`, um por um, e recusa posição ausente.
  * `every`, `some`, `forEach` e `filter` pulam buracos de listas esparsas (`[a, , b]`, `new Array(24)`), e o
@@ -80,6 +84,7 @@ const EVENTS = ['joined', 'left', 'added', 'removed', 'renamed'] as const;
 function isPerson(p: unknown): boolean {
   return (
     hasNums(p, PERSON_NUMBERS) &&
+    hasTs(p, ['firstMessageAt', 'lastMessageAt']) &&
     isStr(p.name) &&
     p.name.length > 0 &&
     hasNums(p.media, MEDIA) &&
@@ -110,6 +115,7 @@ function isStats(s: unknown): s is Rec & { people: unknown[] } {
     typeof s.isGroup === 'boolean' &&
     (s.title === undefined || isStr(s.title)) &&
     hasNums(s.range, ['start', 'end', 'days']) &&
+    hasTs(s.range, ['start', 'end']) &&
     hasNums(s.totals, TOTALS) &&
     isDenseList(s.people, isPerson) &&
     s.people.length >= 2 &&
@@ -124,9 +130,11 @@ function isStats(s: unknown): s is Rec & { people: unknown[] } {
     hasStrs(s.longestStreak, ['start', 'end']) &&
     isNum(s.longestStreak.days) &&
     hasNums(s.longestSilence, ['start', 'end', 'hours']) &&
+    hasTs(s.longestSilence, ['start', 'end']) &&
     isDenseList(s.replyPairs, (r) => hasStrs(r, ['from', 'to']) && isNum(r.count)) &&
     hasNums(s.events, EVENTS) &&
-    (s.pair === undefined || isPair(s.pair))
+    // D2: conversa a dois tem exatamente 2 pessoas e as métricas da dupla (`pair`); grupo não tem `pair`.
+    (s.isGroup ? s.pair === undefined : s.people.length === 2 && isPair(s.pair))
   );
 }
 

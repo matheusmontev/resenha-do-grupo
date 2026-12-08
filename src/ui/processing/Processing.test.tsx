@@ -176,15 +176,13 @@ describe('erros claros no Estúdio', () => {
 });
 
 describe('progresso, cancelamento e mensagens antigas', () => {
-  it('mostra o progresso do worker, que nunca volta para trás', () => {
+  it('mostra o progresso do worker; progresso acima de 99 é resposta inválida', () => {
     renderApp('/estudio', () => new ManualWorker());
     choose(['x'], 'conversa.txt');
     const worker = current();
     expect(worker.requests).toEqual([{ type: 'start', jobId: worker.jobId, file: expect.any(File) }]);
     expect(progressbar()).toHaveAttribute('aria-valuenow', '0');
     act(() => worker.emit({ type: 'progress', jobId: worker.jobId, stage: 'parsing', percent: 42 }));
-    expect(progressbar()).toHaveAttribute('aria-valuenow', '42');
-    act(() => worker.emit({ type: 'progress', jobId: worker.jobId, stage: 'parsing', percent: 30 }));
     expect(progressbar()).toHaveAttribute('aria-valuenow', '42');
     act(() => worker.emit({ type: 'progress', jobId: worker.jobId, stage: 'stats', percent: 99 }));
     expect(progressbar()).toHaveAttribute('aria-valuenow', '99');

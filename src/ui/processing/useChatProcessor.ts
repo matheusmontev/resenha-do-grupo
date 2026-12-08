@@ -22,6 +22,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { Report } from '../../core/types.ts';
 import {
   PROCESS_ERROR_MESSAGES,
+  PROCESSING_STAGES,
   readWorkerResponse,
   type ProcessError,
   type ProcessingStage,
@@ -151,6 +152,9 @@ export function useChatProcessor({
        * começou"). Mensagens sem `jobId`, de outro job ou fora do contrato não contam.
        */
       let answered = false;
+      // Progresso estritamente crescente (etapa e percentual): regressão ou repetição é resposta fora do contrato.
+      let lastStage = -1;
+      let lastPercent = -1;
       const isCurrent = () => jobRef.current === jobId;
       const fail = (error: ProcessError) => {
         if (!isCurrent()) return;
@@ -189,8 +193,19 @@ export function useChatProcessor({
         answered = true;
         switch (message.type) {
           case 'progress': {
-            arm(timeoutsRef.current.idleMs);
             const { stage, percent } = message; // inteiro de 0 a 99, já conferido
+            const stageIndex = PROCESSING_STAGES.indexOf(stage);
+            if (
+              stageIndex < lastStage ||
+              percent < lastPercent ||
+              (stageIndex === lastStage && percent === lastPercent)
+            ) {
+              fail(uiError('invalid_response'));
+              return;
+            }
+            lastStage = stageIndex;
+            lastPercent = percent;
+            arm(timeoutsRef.current.idleMs);
             setState((s) =>
               s.status === 'processing' ? { ...s, stage, progress: Math.max(s.progress, percent) } : s,
             );

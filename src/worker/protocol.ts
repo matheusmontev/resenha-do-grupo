@@ -38,6 +38,8 @@ export const STAGE_RANGES: Readonly<Record<ProcessingStage, readonly [number, nu
  * - `file_unreadable`: o navegador não conseguiu ler os bytes do arquivo local (movido, apagado, só na nuvem);
  * - `result_undelivered`: a resenha ficou pronta, mas o worker não conseguiu entregá-la à tela (o envio do
  *   `done` falhou). Não é defeito do arquivo: a mensagem não manda exportar de novo;
+ * - `progress_undelivered`: o worker não conseguiu enviar uma atualização de progresso à tela. Também não é
+ *   defeito do arquivo;
  * - `unexpected`: qualquer outro erro dentro do worker.
  * Gerados só pela UI (nunca enviados pelo worker):
  * - `worker_failed`: o worker não abriu (antes de qualquer resposta válida);
@@ -50,6 +52,7 @@ export type ProcessErrorCode =
   | 'invalid_chat'
   | 'file_unreadable'
   | 'result_undelivered'
+  | 'progress_undelivered'
   | 'unexpected'
   | 'worker_failed'
   | 'invalid_response'
@@ -70,6 +73,8 @@ export const PROCESS_ERROR_MESSAGES: Readonly<Record<Exclude<ProcessErrorCode, P
     'Não conseguimos abrir esse arquivo no seu aparelho: ele pode ter sido movido, apagado ou ainda estar só na nuvem. Baixe ou copie a exportação para o aparelho, escolha o arquivo de novo e tente outra vez.',
   result_undelivered:
     'A resenha ficou pronta, mas não conseguimos mostrá-la na tela. Toque em "Tentar de novo" e escolha o mesmo arquivo; se continuar, recarregue a página e tente outra vez.',
+  progress_undelivered:
+    'A leitura não conseguiu atualizar a tela. Toque em "Tentar de novo" e escolha o mesmo arquivo; se continuar, recarregue a página e tente outra vez.',
   unexpected:
     'Algo deu errado ao montar a resenha. Tente de novo; se continuar, exporte a conversa outra vez pelo WhatsApp e envie o arquivo novo.',
   worker_failed:
@@ -168,6 +173,7 @@ const WORKER_ERROR_CODES: ReadonlySet<string> = new Set<ProcessErrorCode>([
   'invalid_chat',
   'file_unreadable',
   'result_undelivered',
+  'progress_undelivered',
   'unexpected',
 ]);
 
@@ -182,6 +188,13 @@ export function sanitizeWarnings(warnings: readonly unknown[]): string[] {
     if (out.length === MAX_WARNINGS) break;
   }
   return out;
+}
+
+/** Texto fixo, em pt-BR, de cada código de erro. */
+export function errorMessage(code: ProcessErrorCode): string {
+  return code in PARSE_ERROR_MESSAGES
+    ? PARSE_ERROR_MESSAGES[code as ParseErrorCode]
+    : PROCESS_ERROR_MESSAGES[code as Exclude<ProcessErrorCode, ParseErrorCode>];
 }
 
 /** Resultado da leitura de uma mensagem do worker pela UI. */
@@ -242,9 +255,10 @@ export function readWorkerResponse(value: unknown, jobId: number): ReadResponse 
         error.message.trim() !== ''
       ) {
         const code = error.code as ProcessErrorCode;
+        // A tela mostra sempre o texto fixo do código (nunca um texto vindo de fora do contrato).
         return {
           kind: 'ok',
-          message: { type: 'error', jobId, error: { code, message: error.message.trim() } },
+          message: { type: 'error', jobId, error: { code, message: errorMessage(code) } },
         };
       }
       return { kind: 'invalid' };

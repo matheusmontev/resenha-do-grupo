@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { checkReport } from '../core/invariants.ts';
-import { PARSE_ERROR_MESSAGES, type ParseErrorCode } from '../core/parser/index.ts';
+import { PARSE_ERROR_MESSAGES, ParseError, type ParseErrorCode } from '../core/parser/index.ts';
 import { computeStats } from '../core/stats/index.ts';
 import type * as StatsModule from '../core/stats/index.ts';
 import { DeliveryFailure, handleRequest } from './handler.ts';
@@ -260,7 +260,7 @@ describe('handleRequest (protocolo do worker)', () => {
     expect(readWorkerResponse(posted.at(-1), 1).kind).toBe('ok');
   });
 
-  it('falha ao enviar um progress continua sendo erro do processamento (não result_undelivered)', async () => {
+  it('falha ao enviar um progress vira progress_undelivered (não pede para exportar de novo)', async () => {
     const posted: WorkerResponse[] = [];
     await handleRequest(
       { type: 'start', jobId: 1, file: namedBlob([FIXTURES.duplaAndroid], 'd.txt') },
@@ -270,8 +270,13 @@ describe('handleRequest (protocolo do worker)', () => {
       },
     );
     expect(posted).toEqual([
-      { type: 'error', jobId: 1, error: { code: 'unexpected', message: PROCESS_ERROR_MESSAGES.unexpected } },
+      {
+        type: 'error',
+        jobId: 1,
+        error: { code: 'progress_undelivered', message: PROCESS_ERROR_MESSAGES.progress_undelivered },
+      },
     ]);
+    expect(PROCESS_ERROR_MESSAGES.progress_undelivered).not.toMatch(/export/i);
   });
 
   it('se o done e o error de entrega falharem, rejeita com DeliveryFailure', async () => {
@@ -351,7 +356,7 @@ describe('readWorkerResponse (contrato completo, achados 1–3 do ciclo 2)', () 
     expect(readWorkerResponse(value, 1).kind).toBe(kind);
   });
 
-  it('normaliza: warnings ausente → [], avisos limpos e limitados, mensagem de erro sem espaços', () => {
+  it('normaliza: warnings ausente → [], avisos limpos e limitados, erro com o texto fixo do código', () => {
     const done = readWorkerResponse({ type: 'done', jobId: 1, report: reportGrupo }, 1);
     expect(done).toEqual({
       kind: 'ok',
@@ -372,7 +377,7 @@ describe('readWorkerResponse (contrato completo, achados 1–3 do ciclo 2)', () 
     expect(error.kind === 'ok' && error.message).toEqual({
       type: 'error',
       jobId: 1,
-      error: { code: 'empty', message: 'm' },
+      error: { code: 'empty', message: PARSE_ERROR_MESSAGES.empty },
     });
   });
 });
@@ -681,5 +686,25 @@ describe('ciclo 1: progresso e erros de arquivo local', () => {
     const arrayBuffer = () => Promise.reject(new TypeError('boom'));
     const file = { size: 10, name: 'conversa.txt', arrayBuffer } as unknown as WorkerFile;
     expect((await failure(file)).code).toBe('unexpected');
+  });
+});
+
+describe('ciclo 4 (orquestrador)', () => {
+  it('toProcessError usa o texto fixo do código, nunca o texto do ParseError', () => {
+    expect(toProcessError(new ParseError('empty', 'texto montado em outro lugar'))).toEqual({
+      code: 'empty',
+      message: PARSE_ERROR_MESSAGES.empty,
+    });
+  });
+
+  it('isReportShape recusa horário fora da faixa do Date e dupla incoerente', () => {
+    const bad = structuredClone(reportGrupo);
+    bad.stats.range.start = -8640000000000001;
+    expect(isReportShape(bad)).toBe(false);
+    const noPair = structuredClone(reportDupla);
+    delete noPair.stats.pair;
+    expect(isReportShape(noPair)).toBe(false);
+    expect(isReportShape(reportDupla)).toBe(true);
+    expect(isReportShape(reportGrupo)).toBe(true);
   });
 });

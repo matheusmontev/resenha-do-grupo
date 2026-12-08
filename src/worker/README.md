@@ -49,15 +49,19 @@ relatório 92–99. O 100% só existe com o `done`: a barra nunca chega ao fim a
 corrigida). São só contagens e texto fixo do parser, limitados a `MAX_WARNINGS` × `MAX_WARNING_LENGTH`, e
 ficam **fora do `Report`**: não vão para o link nem para os cards.
 
+A UI mostra sempre o texto fixo de cada código (`errorMessage(code)`), nunca o texto que veio do worker.
+
 Códigos de erro: os do parser (`empty`, `too_large`, `invalid_zip`, `zip_without_txt`, `unsupported_format`,
 `unsupported_language`, `too_few_participants`, com a mensagem de `PARSE_ERROR_MESSAGES`), `invalid_chat`
 (o motor de estatísticas recusou a conversa; a mensagem original não vai para a UI porque pode citar a
 conversa), `file_unreadable` (o navegador não leu os bytes do arquivo local: `NotReadableError` e afins; a
 mensagem pede outra cópia local, não nova exportação), `result_undelivered` (a resenha ficou pronta, mas o
-envio do `done` falhou, ex.: `DataCloneError`; a mensagem pede "Tentar de novo" e não culpa o arquivo) e
+envio do `done` falhou, ex.: `DataCloneError`; a mensagem pede "Tentar de novo" e não culpa o arquivo),
+`progress_undelivered` (o envio de um `progress` falhou; também não culpa o arquivo) e
 `unexpected` (qualquer outro erro, mensagem genérica,
 sem stack). Gerados só pela UI: `worker_failed` (o worker não abriu, antes de qualquer resposta válida),
-`invalid_response` (resposta do job atual fora do contrato),
+`invalid_response` (resposta do job atual fora do contrato: inclui progresso que volta para trás ou se repete,
+horário fora da faixa do `Date` e conversa a dois sem `pair` ou com mais de 2 pessoas),
 `worker_interrupted` (caiu ou a resposta não chegou depois de começar) e `worker_timeout` (watchdog).
 
 Falhas de entrega: pedido fora do formato com `jobId` reconhecível recebe `error` (`unexpected`). Se nem o
