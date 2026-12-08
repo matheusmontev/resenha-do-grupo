@@ -181,7 +181,8 @@ describe('progresso, cancelamento e mensagens antigas', () => {
     act(() => worker.emit({ type: 'progress', jobId: worker.jobId, stage: 'parsing', percent: 30 }));
     expect(progressbar()).toHaveAttribute('aria-valuenow', '42');
     act(() => worker.emit({ type: 'progress', jobId: worker.jobId, stage: 'stats', percent: 180 }));
-    expect(progressbar()).toHaveAttribute('aria-valuenow', '100');
+    // 100% só com o `done`: até lá, no máximo 99%.
+    expect(progressbar()).toHaveAttribute('aria-valuenow', '99');
   });
 
   it('cancelar encerra o worker e volta ao início; respostas atrasadas são ignoradas', () => {
@@ -194,7 +195,7 @@ describe('progresso, cancelamento e mensagens antigas', () => {
     expect(input()).toBeInTheDocument();
     // Mesmo que algo ainda chegue (o handler foi desligado e o job invalidado), nada muda.
     worker.terminated = false;
-    act(() => worker.emit({ type: 'done', jobId, report: reportGrupo }));
+    act(() => worker.emit({ type: 'done', jobId, report: reportGrupo, warnings: [] }));
     expect(window.location.pathname).toBe('/estudio');
     expect(input()).toBeInTheDocument();
   });
@@ -209,10 +210,10 @@ describe('progresso, cancelamento e mensagens antigas', () => {
     expect(second).not.toBe(first);
     expect(second.jobId).not.toBe(first.jobId);
     first.terminated = false;
-    act(() => first.emit({ type: 'done', jobId: first.jobId, report: reportGrupo }));
+    act(() => first.emit({ type: 'done', jobId: first.jobId, report: reportGrupo, warnings: [] }));
     expect(window.location.pathname).toBe('/estudio');
     expect(screen.getByText('segunda.txt')).toBeInTheDocument();
-    act(() => second.emit({ type: 'done', jobId: second.jobId, report: reportDupla }));
+    act(() => second.emit({ type: 'done', jobId: second.jobId, report: reportDupla, warnings: [] }));
     expect(window.location.pathname).toBe('/relatorio');
     expect(h1()).toHaveTextContent(reportDupla.stats.title ?? '');
   });
@@ -221,8 +222,8 @@ describe('progresso, cancelamento e mensagens antigas', () => {
     renderApp('/estudio', () => new ManualWorker());
     choose(['x'], 'conversa.txt');
     const worker = current();
-    act(() => worker.emit({ type: 'done', jobId: worker.jobId + 1, report: reportGrupo }));
-    act(() => worker.deliver({ type: 'done', report: reportGrupo }));
+    act(() => worker.emit({ type: 'done', jobId: worker.jobId + 1, report: reportGrupo, warnings: [] }));
+    act(() => worker.deliver({ type: 'done', report: reportGrupo, warnings: [] }));
     act(() => worker.deliver('done'));
     act(() => worker.deliver({ type: 'progress', jobId: worker.jobId, stage: 'x', percent: 50 }));
     expect(window.location.pathname).toBe('/estudio');
@@ -261,7 +262,7 @@ describe('U2: o processamento continua entre rotas', () => {
     choose(['x'], 'conversa.txt');
     const worker = current();
     act(() => navigate('/exemplo'));
-    act(() => worker.emit({ type: 'done', jobId: worker.jobId, report: reportGrupo }));
+    act(() => worker.emit({ type: 'done', jobId: worker.jobId, report: reportGrupo, warnings: [] }));
     expect(window.location.pathname).toBe('/exemplo');
     expect(worker.terminated).toBe(true);
     act(() => navigate('/estudio'));

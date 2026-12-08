@@ -313,3 +313,19 @@
   font-size: var(--text-lg);
   color: var(--color-text-muted);
 }
+
+/* Avisos da leitura no /relatorio (linhas ignoradas, arquivo fora de UTF-8…). */
+.report-warnings {
+  display: grid;
+  justify-content: stretch;
+}
+
+.report-warnings-title {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+.report-warnings ul {
+  margin: 0;
+  padding-left: var(--space-6);
+}

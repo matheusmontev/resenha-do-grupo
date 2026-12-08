@@ -13,18 +13,21 @@ export interface StudioPageProps {
 
 /**
  * `/estudio`: entrega do arquivo e processamento no Web Worker.
- * - `onFile` → `processing` com o progresso do worker; `onCancel` → `worker.terminate()` e `idle`;
+ * - `onFile` → `processing` com o progresso e a etapa reais do worker; `onCancel` → `worker.terminate()` e `idle`;
  * - erro → `error` com a mensagem em pt-BR; `onRetry` → `idle`;
  * - sucesso → o `App` guarda o `Report` e navega para `/relatorio`.
+ * Um relatório anterior continua disponível (link) se o novo processamento falhar.
  */
 export function StudioPage({ processor, report }: StudioPageProps) {
   useDocumentTitle('Estúdio');
   const { state, start, cancel, reset } = processor;
+  const failed = state.status === 'error';
 
   return (
     <Studio
       status={state.status}
       progress={state.progress}
+      stage={state.stage}
       error={state.error?.message ?? null}
       fileName={state.fileName ?? undefined}
       onFile={start}
@@ -32,9 +35,11 @@ export function StudioPage({ processor, report }: StudioPageProps) {
       onRetry={reset}
     >
       <div aria-live="polite">
-        {state.status === 'idle' && report && (
+        {state.status !== 'processing' && report && (
           <section className="studio-notice sticker" aria-labelledby="studio-ready-title">
-            <h2 id="studio-ready-title">Sua resenha está pronta</h2>
+            <h2 id="studio-ready-title">
+              {failed ? 'A resenha anterior continua aberta' : 'Sua resenha está pronta'}
+            </h2>
             <p>
               {report.stats.title ? (
                 <>
@@ -43,10 +48,12 @@ export function StudioPage({ processor, report }: StudioPageProps) {
               ) : (
                 'A última resenha continua aberta neste aparelho.'
               )}{' '}
-              Para montar outra, é só entregar um novo arquivo acima.
+              {failed
+                ? 'O arquivo novo não deu certo, mas ela não se perdeu.'
+                : 'Para montar outra, é só entregar um novo arquivo acima.'}
             </p>
             <Link to="/relatorio" className="btn btn-primary">
-              Ver a resenha
+              {failed ? 'Ver a resenha anterior' : 'Ver a resenha'}
             </Link>
           </section>
         )}

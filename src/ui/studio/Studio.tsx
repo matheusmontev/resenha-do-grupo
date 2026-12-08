@@ -1,4 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import type { ProcessingStage } from '../../worker/protocol.ts';
+import { STAGE_LABELS } from './stageLabels.ts';
 import { Dropzone } from './Dropzone.tsx';
 import { ExportGuide } from './ExportGuide.tsx';
 import './studio.css';
@@ -11,6 +13,11 @@ export interface StudioProps {
   status: StudioStatus;
   /** Progresso de 0 a 100 (usado em `processing`; valores fora da faixa são limitados). */
   progress: number;
+  /**
+   * Etapa real do processamento (vinda do worker). Quando informada, a legenda segue a etapa; sem ela, a
+   * legenda é estimada pelo percentual.
+   */
+  stage?: ProcessingStage | null;
   /** Mensagem de erro em pt-BR (usada em `error`). */
   error?: string | null;
   /** Nome do arquivo em processamento, para mostrar na tela (opcional). */
@@ -25,11 +32,12 @@ export interface StudioProps {
   children?: ReactNode;
 }
 
+/** Legenda estimada pelo percentual (só quando a etapa não é informada). */
 function stageText(progress: number): string {
-  if (progress < 25) return 'Abrindo o arquivo…';
-  if (progress < 60) return 'Contando mensagem por mensagem…';
-  if (progress < 90) return 'Descobrindo quem fala mais…';
-  return 'Separando os troféus…';
+  if (progress < 15) return STAGE_LABELS.reading;
+  if (progress < 75) return STAGE_LABELS.parsing;
+  if (progress < 92) return STAGE_LABELS.stats;
+  return STAGE_LABELS.trophies;
 }
 
 /**
@@ -39,6 +47,7 @@ function stageText(progress: number): string {
 export function Studio({
   status,
   progress,
+  stage,
   error,
   fileName,
   onFile,
@@ -101,7 +110,7 @@ export function Studio({
             <div className="progress-fill" style={{ width: `${pct}%` }} />
           </div>
           <p className="progress-label">
-            <span className="progress-pct">{pct}%</span> {stageText(pct)}
+            <span className="progress-pct">{pct}%</span> {stage ? STAGE_LABELS[stage] : stageText(pct)}
           </p>
           <button type="button" className="btn" onClick={onCancel}>
             Cancelar

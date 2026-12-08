@@ -2,13 +2,16 @@
  * Pipeline do processamento: `readExport` → `parseChat` → `computeStats` → `buildReport`.
  *
  * Função pura em relação ao ambiente (sem DOM, sem rede, sem `console`): roda no Web Worker, nos testes em
- * Node e, nos testes de UI, dentro de um worker falso. O progresso é monotônico e inteiro (0 a 100).
+ * Node e, nos testes de UI, dentro de um worker falso. O progresso é monotônico e inteiro (0 a 99;
+ * o 100 é o `done`, enviado só depois que o resultado está pronto).
  */
 import { PARSE_ERROR_MESSAGES, ParseError, parseChat, readExport } from '../core/parser/index.ts';
 import { computeStats } from '../core/stats/index.ts';
 import type { ChatStats, Report } from '../core/types.ts';
 import {
   MAX_FILE_BYTES,
+  MAX_WARNING_LENGTH,
+  MAX_WARNINGS,
   PROCESS_ERROR_MESSAGES,
   STAGE_RANGES,
   type ProcessError,
@@ -19,8 +22,14 @@ import { buildReport } from './report.ts';
 
 export interface ProgressUpdate {
   stage: ProcessingStage;
-  /** Inteiro de 0 a 100, nunca diminui. */
+  /** Inteiro de 0 a 99, nunca diminui (o 100 é o resultado entregue). */
   percent: number;
+}
+
+/** Resultado do pipeline: o relatório e os avisos da leitura (fora do `Report`, ver `DoneResponse`). */
+export interface ProcessResult {
+  report: Report;
+  warnings: string[];
 }
 
 export interface PipelineOptions {
@@ -36,6 +45,44 @@ class StatsFailure extends Error {
     super('computeStats recusou a conversa', options);
     this.name = 'StatsFailure';
   }
+}
+
+/** O navegador não conseguiu ler os bytes do arquivo local (movido, apagado, só na nuvem, sem permissão). */
+class FileReadFailure extends Error {
+  constructor(options: { cause: unknown }) {
+    super('não deu para ler o arquivo local', options);
+    this.name = 'FileReadFailure';
+  }
+}
+
+/** Nomes de `DOMException` que `Blob.arrayBuffer()` lança quando o arquivo local não pode ser lido. */
+const FILE_READ_ERROR_NAMES: ReadonlySet<string> = new Set([
+  'NotReadableError',
+  'NotFoundError',
+  'NotAllowedError',
+  'SecurityError',
+  'AbortError',
+]);
+
+function isFileReadError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    FILE_READ_ERROR_NAMES.has(String((error as { name?: unknown }).name))
+  );
+}
+
+/** Avisos para a UI: só textos não vazios, sem repetição, no máximo `MAX_WARNINGS`, cada um encurtado. */
+export function sanitizeWarnings(warnings: readonly unknown[]): string[] {
+  const out: string[] = [];
+  for (const warning of warnings) {
+    if (typeof warning !== 'string') continue;
+    const text = warning.trim();
+    if (!text || out.includes(text)) continue;
+    out.push(text.length > MAX_WARNING_LENGTH ? `${text.slice(0, MAX_WARNING_LENGTH - 1)}…` : text);
+    if (out.length === MAX_WARNINGS) break;
+  }
+  return out;
 }
 
 /** Cria o repassador de progresso: converte (etapa, fração) em percentual inteiro e monotônico. */
@@ -54,12 +101,21 @@ function progressReporter(onProgress: PipelineOptions['onProgress']) {
   };
 }
 
-/** Processa a exportação e devolve o relatório. Lança `ParseError`, `StatsFailure` ou erro inesperado. */
-export async function processExport(file: WorkerFile, options: PipelineOptions = {}): Promise<Report> {
+/**
+ * Processa a exportação e devolve o relatório e os avisos da leitura.
+ * Lança `ParseError`, `FileReadFailure`, `StatsFailure` ou erro inesperado (converta com `toProcessError`).
+ */
+export async function processExport(file: WorkerFile, options: PipelineOptions = {}): Promise<ProcessResult> {
   const report = progressReporter(options.onProgress);
 
   report('reading', 0);
-  const exported = await readExport(file, { maxFileBytes: options.maxFileBytes ?? MAX_FILE_BYTES });
+  let exported: Awaited<ReturnType<typeof readExport>>;
+  try {
+    exported = await readExport(file, { maxFileBytes: options.maxFileBytes ?? MAX_FILE_BYTES });
+  } catch (error) {
+    if (!(error instanceof ParseError) && isFileReadError(error)) throw new FileReadFailure({ cause: error });
+    throw error;
+  }
   report('reading', 1);
 
   report('parsing', 0);
@@ -82,17 +138,21 @@ export async function processExport(file: WorkerFile, options: PipelineOptions =
   report('trophies', 0);
   const result = buildReport(stats);
   report('trophies', 1);
-  return result;
+  return { report: result, warnings: sanitizeWarnings(chat.warnings) };
 }
 
 /**
  * Converte qualquer erro do pipeline em `{ code, message }` para o usuário (pt-BR, sem stack e sem trecho
- * da conversa). Erros do parser mantêm o código; os demais viram `invalid_chat` ou `unexpected`.
+ * da conversa). Erros do parser mantêm o código; os demais viram `file_unreadable`, `invalid_chat` ou
+ * `unexpected`.
  */
 export function toProcessError(error: unknown): ProcessError {
   if (error instanceof ParseError) {
     const message = error.message.trim() || PARSE_ERROR_MESSAGES[error.code];
     return { code: error.code, message };
+  }
+  if (error instanceof FileReadFailure) {
+    return { code: 'file_unreadable', message: PROCESS_ERROR_MESSAGES.file_unreadable };
   }
   if (error instanceof StatsFailure) {
     return { code: 'invalid_chat', message: PROCESS_ERROR_MESSAGES.invalid_chat };

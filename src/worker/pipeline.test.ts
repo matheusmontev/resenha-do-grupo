@@ -4,9 +4,13 @@ import { PARSE_ERROR_MESSAGES, type ParseErrorCode } from '../core/parser/index.
 import { computeStats } from '../core/stats/index.ts';
 import type * as StatsModule from '../core/stats/index.ts';
 import { handleRequest } from './handler.ts';
-import { processExport, toProcessError, type ProgressUpdate } from './pipeline.ts';
+import { generateLargeChat } from '../../tests/fixtures/conversa-grande.ts';
+import { LATIN1_WARNING } from '../core/parser/read.ts';
+import { processExport, sanitizeWarnings, toProcessError, type ProgressUpdate } from './pipeline.ts';
 import {
   MAX_FILE_BYTES,
+  MAX_WARNING_LENGTH,
+  MAX_WARNINGS,
   PROCESS_ERROR_MESSAGES,
   PROCESSING_STAGES,
   isWorkerResponse,
@@ -14,6 +18,7 @@ import {
   type WorkerResponse,
 } from './protocol.ts';
 import { FIXTURES, namedBlob, spyOnNetwork, zipBytes } from './test-helpers.ts';
+import lixoNoInicio from '../../tests/fixtures/lixo-no-inicio.txt?raw';
 
 // `computeStats` real, mas espionável (um teste simula erro do motor de estatísticas).
 vi.mock('../core/stats/index.ts', async (importOriginal) => {
@@ -27,8 +32,8 @@ afterEach(() => {
 
 async function run(file: WorkerFile) {
   const updates: ProgressUpdate[] = [];
-  const report = await processExport(file, { onProgress: (u) => updates.push(u) });
-  return { report, updates };
+  const { report, warnings } = await processExport(file, { onProgress: (u) => updates.push(u) });
+  return { report, warnings, updates };
 }
 
 async function failure(file: WorkerFile, options: Parameters<typeof processExport>[1] = {}) {
@@ -42,7 +47,8 @@ async function failure(file: WorkerFile, options: Parameters<typeof processExpor
 
 function expectGoodProgress(updates: ProgressUpdate[]) {
   expect(updates[0]).toEqual({ stage: 'reading', percent: 0 });
-  expect(updates.at(-1)).toEqual({ stage: 'trophies', percent: 100 });
+  expect(updates.at(-1)).toEqual({ stage: 'trophies', percent: 99 });
+  expect(updates.every((u) => u.percent <= 99)).toBe(true);
   for (let i = 1; i < updates.length; i++) {
     const prev = updates[i - 1]!;
     const cur = updates[i]!;
@@ -63,7 +69,7 @@ describe('processExport: conversas válidas', () => {
     ['iphone-grupo.txt', FIXTURES.iphoneGrupo, true],
     ['dupla-android.txt', FIXTURES.duplaAndroid, false],
     ['dupla-iphone.txt', FIXTURES.duplaIphone, false],
-  ] as const)('%s → relatório coerente, progresso 0 → 100', async (name, text, isGroup) => {
+  ] as const)('%s → relatório coerente, progresso 0 → 99', async (name, text, isGroup) => {
     const { report, updates } = await run(namedBlob([text], name));
     expect(checkReport(report)).toEqual([]);
     expect(report.stats.isGroup).toBe(isGroup);
@@ -84,7 +90,7 @@ describe('processExport: conversas válidas', () => {
   });
 
   it('funciona sem onProgress', async () => {
-    const report = await processExport(namedBlob([FIXTURES.duplaAndroid], 'dupla.txt'));
+    const { report } = await processExport(namedBlob([FIXTURES.duplaAndroid], 'dupla.txt'));
     expect(checkReport(report)).toEqual([]);
   });
 });
@@ -221,8 +227,11 @@ describe('isWorkerResponse', () => {
     [{ type: 'progress', jobId: 1, stage: 'parsing', percent: 10 }, true],
     [{ type: 'progress', jobId: 1, stage: 'outra', percent: 10 }, false],
     [{ type: 'progress', jobId: 1, stage: 'parsing', percent: Number.NaN }, false],
-    [{ type: 'done', jobId: 1, report: { stats: {} } }, true],
-    [{ type: 'done', jobId: 1 }, false],
+    [{ type: 'done', jobId: 1, report: { stats: {} }, warnings: [] }, true],
+    [{ type: 'done', jobId: 1, report: { stats: {} }, warnings: ['aviso'] }, true],
+    [{ type: 'done', jobId: 1, report: { stats: {} } }, false],
+    [{ type: 'done', jobId: 1, report: { stats: {} }, warnings: [1] }, false],
+    [{ type: 'done', jobId: 1, warnings: [] }, false],
     [{ type: 'error', jobId: 1, error: { code: 'empty', message: 'm' } }, true],
     [{ type: 'error', jobId: 1, error: 'm' }, false],
     [{ type: 'done', report: { stats: {} } }, false],
@@ -253,5 +262,88 @@ describe('privacidade: nenhuma requisição de rede durante o processamento', ()
     } finally {
       network.restore();
     }
+  });
+});
+
+describe('ciclo 1: avisos da leitura', () => {
+  it('linhas ignoradas → aviso no resultado, fora do Report', async () => {
+    const { report, warnings } = await run(namedBlob([lixoNoInicio], 'conversa.txt'));
+    expect(warnings.some((w) => w.startsWith('Ignoramos'))).toBe(true);
+    expect('warnings' in report).toBe(false);
+    expect(JSON.stringify(report)).not.toContain('Ignoramos');
+  });
+
+  it('arquivo fora de UTF-8 (Windows-1252) → aviso de Latin-1', async () => {
+    const text = ['01/03/2026 09:00 - Ana: olá, café?', '01/03/2026 09:01 - Bia: ação e coração', ''].join(
+      '\n',
+    );
+    const bytes = Uint8Array.from(text, (c) => c.charCodeAt(0));
+    const { report, warnings } = await run(namedBlob([bytes], 'latin1.txt'));
+    expect(warnings).toContain(LATIN1_WARNING);
+    expect(report.stats.people.map((p) => p.name).sort()).toEqual(['Ana', 'Bia']);
+  });
+
+  it('conversa sem problemas → nenhum aviso', async () => {
+    expect((await run(namedBlob([FIXTURES.duplaAndroid], 'd.txt'))).warnings).toEqual([]);
+  });
+
+  it('done leva os avisos', async () => {
+    const posted: WorkerResponse[] = [];
+    await handleRequest({ type: 'start', jobId: 2, file: namedBlob([lixoNoInicio], 'c.txt') }, (m) =>
+      posted.push(m),
+    );
+    const done = posted.at(-1);
+    expect(done?.type).toBe('done');
+    if (done?.type === 'done') expect(done.warnings.length).toBeGreaterThan(0);
+  });
+
+  it('sanitizeWarnings: tira vazios, repetidos e não-texto, limita quantidade e tamanho', () => {
+    expect(sanitizeWarnings(['  a ', 'a', '', '   ', 3, null, 'b'])).toEqual(['a', 'b']);
+    expect(sanitizeWarnings(Array.from({ length: 20 }, (_, i) => `aviso ${i}`))).toHaveLength(MAX_WARNINGS);
+    const long = sanitizeWarnings(['x'.repeat(1000)])[0] ?? '';
+    expect(long).toHaveLength(MAX_WARNING_LENGTH);
+    expect(long.endsWith('…')).toBe(true);
+  });
+});
+
+describe('ciclo 1: progresso e erros de arquivo local', () => {
+  it('o parser informa progresso intermediário (entre 15 e 75) numa conversa média', async () => {
+    const { updates } = await run(namedBlob([generateLargeChat({ messages: 5_000 })], 'media.txt'));
+    const parsing = updates.filter((u) => u.stage === 'parsing' && u.percent > 15 && u.percent < 75);
+    expect(parsing.length).toBeGreaterThanOrEqual(10);
+    expectGoodProgress(updates);
+  });
+
+  it('o progresso nunca chega a 100 (o 100 é o done)', async () => {
+    const posted: WorkerResponse[] = [];
+    await handleRequest({ type: 'start', jobId: 1, file: namedBlob([FIXTURES.androidGrupo], 'a.txt') }, (m) =>
+      posted.push(m),
+    );
+    const percents = posted.flatMap((m) => (m.type === 'progress' ? [m.percent] : []));
+    expect(Math.max(...percents)).toBe(99);
+    expect(posted.at(-1)?.type).toBe('done');
+  });
+
+  it.each(['NotReadableError', 'NotFoundError', 'NotAllowedError', 'SecurityError', 'AbortError'])(
+    'arquivo local que o navegador não consegue ler (%s) → file_unreadable',
+    async (name) => {
+      const arrayBuffer = () => Promise.reject(new DOMException('falhou', name));
+      const file = { size: 10, name: 'conversa.txt', arrayBuffer } as unknown as WorkerFile;
+      expect(await failure(file)).toEqual({
+        code: 'file_unreadable',
+        message: PROCESS_ERROR_MESSAGES.file_unreadable,
+      });
+    },
+  );
+
+  it('a mensagem de file_unreadable pede outra cópia local, não uma nova exportação', () => {
+    expect(PROCESS_ERROR_MESSAGES.file_unreadable).toMatch(/Baixe ou copie/);
+    expect(PROCESS_ERROR_MESSAGES.file_unreadable).not.toMatch(/Exporte/);
+  });
+
+  it('outro erro ao ler os bytes → unexpected', async () => {
+    const arrayBuffer = () => Promise.reject(new TypeError('boom'));
+    const file = { size: 10, name: 'conversa.txt', arrayBuffer } as unknown as WorkerFile;
+    expect((await failure(file)).code).toBe('unexpected');
   });
 });

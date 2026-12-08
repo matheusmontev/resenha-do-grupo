@@ -4,9 +4,17 @@
  *
  * U2 (estado do Estúdio entre rotas): este hook mora no `App`, acima das rotas. Sair de `/estudio` durante
  * o processamento NÃO cancela: o worker continua e, ao voltar, o Estúdio mostra o progresso atual. O worker
- * só é encerrado ao cancelar, ao terminar, ao começar outro arquivo ou quando o `App` desmonta. Como o
- * estado vive no `App` (que nunca desmonta enquanto a página está aberta), nenhum worker escreve em
- * componente desmontado.
+ * só é encerrado ao cancelar, ao terminar, ao falhar, ao começar outro arquivo (`start` direto, como fará o
+ * share target da T9) ou quando o `App` desmonta. Como o estado vive no `App` (que nunca desmonta enquanto a
+ * página está aberta), nenhum worker escreve em componente desmontado.
+ *
+ * Progresso: as mensagens do worker vão no máximo a 99%; 100% só existe quando o `done` chega (e aí o estado
+ * já volta para `idle` e o resultado é entregue).
+ *
+ * Watchdog: se o worker não mandar a 1ª mensagem em `startMs`, ou ficar `idleMs` sem mandar nada depois
+ * disso, o job vira erro `worker_timeout` (o worker é encerrado). Cada mensagem válida reinicia o prazo.
+ * O prazo de inatividade é longo de propósito: as estatísticas de uma conversa enorme rodam sem mandar
+ * progresso (1 milhão de mensagens leva ~11 s num computador; num celular, bem mais).
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Report } from '../../core/types.ts';
@@ -34,9 +42,9 @@ export type ProcessorStatus = 'idle' | 'processing' | 'error';
 
 export interface ProcessorState {
   status: ProcessorStatus;
-  /** 0 a 100, nunca diminui durante um processamento. */
+  /** 0 a 99 durante o processamento, nunca diminui. */
   progress: number;
-  /** Etapa atual (só em `processing`). */
+  /** Etapa real informada pelo worker (só em `processing`). */
   stage: ProcessingStage | null;
   /** Nome do arquivo em processamento (ou que falhou). */
   fileName: string | null;
@@ -44,9 +52,15 @@ export interface ProcessorState {
   error: ProcessError | null;
 }
 
+/** Resultado entregue ao `App`: o relatório e os avisos da leitura (que ficam fora do `Report`). */
+export interface ProcessorResult {
+  report: Report;
+  warnings: string[];
+}
+
 export interface ChatProcessor {
   state: ProcessorState;
-  /** Começa a processar `file` (cancela o processamento anterior, se houver). */
+  /** Começa a processar `file` (encerra o processamento anterior, se houver; só o novo publica resultado). */
   start(file: File): void;
   /** Cancela o processamento em andamento e volta para `idle`. */
   cancel(): void;
@@ -54,11 +68,23 @@ export interface ChatProcessor {
   reset(): void;
 }
 
+/** Prazos do watchdog, em milissegundos. */
+export interface ProcessorTimeouts {
+  /** Até a 1ª mensagem do worker (ele manda o progresso 0 assim que começa). */
+  startMs: number;
+  /** Máximo sem nenhuma mensagem depois da 1ª. */
+  idleMs: number;
+}
+
+export const DEFAULT_TIMEOUTS: ProcessorTimeouts = { startMs: 20_000, idleMs: 180_000 };
+
 export interface ChatProcessorOptions {
-  /** Recebe o relatório pronto. */
-  onReport: (report: Report) => void;
+  /** Recebe o resultado pronto. */
+  onResult: (result: ProcessorResult) => void;
   /** Fábrica do worker (padrão: o worker real). Os testes injetam um worker falso. */
   createWorker?: WorkerFactory;
+  /** Prazos do watchdog (padrão: `DEFAULT_TIMEOUTS`). */
+  timeouts?: ProcessorTimeouts;
 }
 
 export const IDLE_STATE: ProcessorState = {
@@ -69,30 +95,44 @@ export const IDLE_STATE: ProcessorState = {
   error: null,
 };
 
-const WORKER_FAILED: ProcessError = { code: 'worker_failed', message: PROCESS_ERROR_MESSAGES.worker_failed };
+const uiError = (code: 'worker_failed' | 'worker_interrupted' | 'worker_timeout'): ProcessError => ({
+  code,
+  message: PROCESS_ERROR_MESSAGES[code],
+});
 
+/** Progresso vindo do worker: inteiro de 0 a 99 (o 100 é o `done`). */
 function clampPercent(value: number): number {
-  return Math.min(100, Math.max(0, Math.round(value)));
+  return Math.min(99, Math.max(0, Math.round(value)));
 }
 
 export function useChatProcessor({
-  onReport,
+  onResult,
   createWorker = createChatWorker,
+  timeouts = DEFAULT_TIMEOUTS,
 }: ChatProcessorOptions): ChatProcessor {
   const [state, setState] = useState<ProcessorState>(IDLE_STATE);
   const workerRef = useRef<WorkerLike | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Job atual. Toda resposta de outro job (antigo, cancelado) é ignorada. */
   const jobRef = useRef(0);
-  const onReportRef = useRef(onReport);
+  const onResultRef = useRef(onResult);
   const createWorkerRef = useRef(createWorker);
+  const timeoutsRef = useRef(timeouts);
   useLayoutEffect(() => {
-    onReportRef.current = onReport;
+    onResultRef.current = onResult;
     createWorkerRef.current = createWorker;
+    timeoutsRef.current = timeouts;
   });
+
+  const clearTimer = useCallback(() => {
+    if (timerRef.current !== null) clearTimeout(timerRef.current);
+    timerRef.current = null;
+  }, []);
 
   /** Encerra o worker atual e invalida o job (mensagens que ainda chegarem dele são ignoradas). */
   const stopWorker = useCallback(() => {
     jobRef.current += 1;
+    clearTimer();
     const worker = workerRef.current;
     workerRef.current = null;
     if (worker) {
@@ -101,17 +141,24 @@ export function useChatProcessor({
       worker.onmessageerror = null;
       worker.terminate();
     }
-  }, []);
+  }, [clearTimer]);
 
   const start = useCallback(
     (file: File) => {
       stopWorker();
       const jobId = jobRef.current;
+      /** O worker já respondeu algo neste job (falha depois disso é "interrompida", não "não começou"). */
+      let answered = false;
       const isCurrent = () => jobRef.current === jobId;
       const fail = (error: ProcessError) => {
         if (!isCurrent()) return;
         stopWorker();
         setState({ status: 'error', progress: 0, stage: null, fileName: file.name, error });
+      };
+      const failWorker = () => fail(uiError(answered ? 'worker_interrupted' : 'worker_failed'));
+      const arm = (ms: number) => {
+        clearTimer();
+        timerRef.current = setTimeout(() => fail(uiError('worker_timeout')), ms);
       };
 
       setState({ status: 'processing', progress: 0, stage: 'reading', fileName: file.name, error: null });
@@ -120,7 +167,7 @@ export function useChatProcessor({
       try {
         worker = createWorkerRef.current();
       } catch {
-        fail(WORKER_FAILED);
+        fail(uiError('worker_failed'));
         return;
       }
       workerRef.current = worker;
@@ -129,8 +176,10 @@ export function useChatProcessor({
         if (!isCurrent()) return;
         const message: unknown = event.data;
         if (!isWorkerResponse(message) || message.jobId !== jobId) return;
+        answered = true;
         switch (message.type) {
           case 'progress': {
+            arm(timeoutsRef.current.idleMs);
             const { stage, percent } = message;
             setState((s) =>
               s.status === 'processing'
@@ -142,7 +191,7 @@ export function useChatProcessor({
           case 'done':
             stopWorker();
             setState(IDLE_STATE);
-            onReportRef.current(message.report);
+            onResultRef.current({ report: message.report, warnings: message.warnings });
             break;
           case 'error':
             fail({
@@ -152,20 +201,23 @@ export function useChatProcessor({
             break;
         }
       };
-      // Erro ao carregar o script do worker ou exceção fora do `handleRequest`.
+      // Erro ao carregar o script do worker ou exceção fora do `handleRequest` (ex.: falta de memória).
       worker.onerror = (event) => {
         event.preventDefault();
-        fail(WORKER_FAILED);
+        failWorker();
       };
-      worker.onmessageerror = () => fail(WORKER_FAILED);
+      // Resposta que não pôde ser desserializada: o resultado não chegou.
+      worker.onmessageerror = () => failWorker();
 
       try {
         worker.postMessage({ type: 'start', jobId, file });
       } catch {
-        fail(WORKER_FAILED);
+        fail(uiError('worker_failed'));
+        return;
       }
+      arm(timeoutsRef.current.startMs);
     },
-    [stopWorker],
+    [stopWorker, clearTimer],
   );
 
   const reset = useCallback(() => {
@@ -173,7 +225,7 @@ export function useChatProcessor({
     setState(IDLE_STATE);
   }, [stopWorker]);
 
-  // Desmontar (fechar o app) encerra o worker: nada escreve num componente desmontado.
+  // Desmontar (fechar o app) encerra o worker e o watchdog: nada escreve num componente desmontado.
   useEffect(() => stopWorker, [stopWorker]);
 
   return { state, start, cancel: reset, reset };

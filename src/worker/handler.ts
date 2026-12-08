@@ -16,10 +16,10 @@ export async function handleRequest(request: unknown, post: Post): Promise<void>
   if (!isWorkerRequest(request)) return;
   const { jobId, file } = request;
   try {
-    const report = await processExport(file, {
+    const { report, warnings } = await processExport(file, {
       onProgress: ({ stage, percent }) => post({ type: 'progress', jobId, stage, percent }),
     });
-    post({ type: 'done', jobId, report });
+    post({ type: 'done', jobId, report, warnings });
   } catch (error) {
     post({ type: 'error', jobId, error: toProcessError(error) });
   }

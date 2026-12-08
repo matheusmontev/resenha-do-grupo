@@ -7,10 +7,15 @@ import './pages.css';
 export interface ReportPageProps {
   /** Relatório montado no Estúdio. Fica só em memória: `null` depois de recarregar ou ao abrir direto. */
   report: Report | null;
+  /**
+   * Avisos da leitura do arquivo (ex.: linhas ignoradas, arquivo fora de UTF-8). Só contagens e texto fixo
+   * do parser; ficam fora do `Report` e não vão para o link nem para os cards.
+   */
+  warnings?: readonly string[];
 }
 
 /** `/relatorio`: a resenha real. Sem relatório em memória, explica e leva de volta ao Estúdio. */
-export function ReportPage({ report }: ReportPageProps) {
+export function ReportPage({ report, warnings = [] }: ReportPageProps) {
   useDocumentTitle(report ? 'Sua resenha' : 'Nenhuma resenha aberta');
 
   if (!report) {
@@ -38,6 +43,22 @@ export function ReportPage({ report }: ReportPageProps) {
 
   return (
     <div className="example">
+      {warnings.length > 0 && (
+        <aside className="example-banner report-warnings" aria-labelledby="report-warnings-title">
+          <h2 id="report-warnings-title" className="report-warnings-title">
+            Avisos da leitura
+          </h2>
+          <ul>
+            {warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+          <p>
+            A resenha foi montada mesmo assim. Se algum número parecer estranho, exporte a conversa de novo
+            pelo WhatsApp (Mais opções → Exportar conversa → Sem mídia) e entregue o arquivo novo no Estúdio.
+          </p>
+        </aside>
+      )}
       <ReportView report={report} />
       <section className="example-cta sticker" aria-labelledby="report-again-title">
         <h2 id="report-again-title">Mais uma rodada?</h2>

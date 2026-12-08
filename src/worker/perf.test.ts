@@ -17,7 +17,7 @@ describe('desempenho do pipeline', () => {
     let messages = 0;
     for (let run = 0; run < 3; run++) {
       const start = performance.now();
-      const report = await processExport(file);
+      const { report } = await processExport(file);
       times.push(performance.now() - start);
       messages = report.stats.totals.messages;
       if (run === 0) expect(checkReport(report)).toEqual([]);

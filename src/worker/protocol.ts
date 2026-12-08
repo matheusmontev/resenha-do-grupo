@@ -3,8 +3,9 @@
  *
  * UI → worker: `WorkerRequest` (`start` com o arquivo e um `jobId`).
  * Worker → UI: `WorkerResponse`, uma union discriminada por `type`:
- * - `progress`: `percent` de 0 a 100, inteiro, monotônico, com a etapa atual (`stage`);
- * - `done`: o `Report` pronto (última mensagem do job);
+ * - `progress`: `percent` de 0 a 99, inteiro, monotônico, com a etapa atual (`stage`). O 100% só existe
+ *   com o `done`: a barra nunca chega ao fim antes de o relatório estar de fato na UI;
+ * - `done`: o `Report` pronto e os avisos da leitura (`warnings`, fora do `Report`; última mensagem do job);
  * - `error`: `{ code, message }` com mensagem em pt-BR pronta para o usuário (última mensagem do job).
  *
  * Toda resposta repete o `jobId` do pedido: a UI descarta respostas de um processamento antigo.
@@ -19,24 +20,35 @@ export type ProcessingStage = 'reading' | 'parsing' | 'stats' | 'trophies';
 export const PROCESSING_STAGES: readonly ProcessingStage[] = ['reading', 'parsing', 'stats', 'trophies'];
 
 /**
- * Faixa de `percent` de cada etapa: `[início, fim]`. As faixas são contíguas e cobrem 0–100.
- * O parser é a etapa mais longa e informa o próprio progresso; as outras saltam de uma vez.
+ * Faixa de `percent` de cada etapa: `[início, fim]`. As faixas são contíguas e cobrem 0–99 (o 100 é o
+ * `done`). O parser é a etapa mais longa e informa o próprio progresso; as outras saltam de uma vez.
  */
 export const STAGE_RANGES: Readonly<Record<ProcessingStage, readonly [number, number]>> = {
   reading: [0, 15],
   parsing: [15, 75],
   stats: [75, 92],
-  trophies: [92, 100],
+  trophies: [92, 99],
 };
 
 /**
  * Códigos de erro do processamento:
  * - os do leitor/parser (`ParseErrorCode`);
  * - `invalid_chat`: o motor de estatísticas recusou a conversa (dado incoerente que passou pelo parser);
- * - `unexpected`: qualquer outro erro dentro do worker;
- * - `worker_failed`: o worker não abriu ou caiu (usado pela UI, nunca enviado pelo worker).
+ * - `file_unreadable`: o navegador não conseguiu ler os bytes do arquivo local (movido, apagado, só na nuvem);
+ * - `unexpected`: qualquer outro erro dentro do worker.
+ * Gerados só pela UI (nunca enviados pelo worker):
+ * - `worker_failed`: o worker não abriu (antes de qualquer resposta);
+ * - `worker_interrupted`: o worker caiu ou a resposta não chegou depois que o processamento começou;
+ * - `worker_timeout`: o worker ficou tempo demais sem responder (ver `useChatProcessor`).
  */
-export type ProcessErrorCode = ParseErrorCode | 'invalid_chat' | 'unexpected' | 'worker_failed';
+export type ProcessErrorCode =
+  | ParseErrorCode
+  | 'invalid_chat'
+  | 'file_unreadable'
+  | 'unexpected'
+  | 'worker_failed'
+  | 'worker_interrupted'
+  | 'worker_timeout';
 
 /** Erro mostrado ao usuário: mensagem em pt-BR, sem stack nem trecho da conversa. */
 export interface ProcessError {
@@ -45,16 +57,24 @@ export interface ProcessError {
 }
 
 /** Mensagens dos erros que não vêm do parser (os do parser usam `PARSE_ERROR_MESSAGES`). */
-export const PROCESS_ERROR_MESSAGES: Readonly<
-  Record<'invalid_chat' | 'unexpected' | 'worker_failed', string>
-> = {
+export const PROCESS_ERROR_MESSAGES: Readonly<Record<Exclude<ProcessErrorCode, ParseErrorCode>, string>> = {
   invalid_chat:
     'Achamos algo estranho no meio dessa conversa e não deu para montar a resenha. Exporte a conversa de novo pelo WhatsApp (Mais opções → Exportar conversa → Sem mídia) e envie o arquivo novo.',
+  file_unreadable:
+    'Não conseguimos abrir esse arquivo no seu aparelho: ele pode ter sido movido, apagado ou ainda estar só na nuvem. Baixe ou copie a exportação para o aparelho, escolha o arquivo de novo e tente outra vez.',
   unexpected:
     'Algo deu errado ao montar a resenha. Tente de novo; se continuar, exporte a conversa outra vez pelo WhatsApp e envie o arquivo novo.',
   worker_failed:
     'O navegador não conseguiu começar a leitura. Recarregue a página e tente de novo; se continuar, atualize o navegador ou use outro.',
+  worker_interrupted:
+    'A leitura parou no meio do caminho (o navegador pode ter ficado sem memória). Toque em "Tentar de novo" e escolha o arquivo outra vez; se continuar, feche outras abas ou use um computador.',
+  worker_timeout:
+    'A leitura parou de responder. Toque em "Tentar de novo" e escolha o arquivo outra vez; se a conversa for muito grande, feche outras abas antes. Se continuar, recarregue a página.',
 };
+
+/** Máximo de avisos da leitura repassados à UI, e de caracteres em cada um (os avisos são do parser). */
+export const MAX_WARNINGS = 5;
+export const MAX_WARNING_LENGTH = 300;
 
 /**
  * Tamanho máximo do arquivo aceito pelo worker: o mesmo limite do Estúdio (`MAX_FILE_BYTES` em
@@ -79,7 +99,7 @@ export interface ProgressResponse {
   type: 'progress';
   jobId: number;
   stage: ProcessingStage;
-  /** Inteiro de 0 a 100, nunca diminui dentro do mesmo job. */
+  /** Inteiro de 0 a 99, nunca diminui dentro do mesmo job (100 = `done`). */
   percent: number;
 }
 
@@ -88,6 +108,11 @@ export interface DoneResponse {
   type: 'done';
   jobId: number;
   report: Report;
+  /**
+   * Avisos não fatais da leitura (`ParsedChat.warnings`, em pt-BR): só contagens e texto fixo do parser,
+   * nunca trecho da conversa. Ficam FORA do `Report` (não vão para o link nem para os cards).
+   */
+  warnings: string[];
 }
 
 /** Worker → UI: o processamento falhou. */
@@ -130,7 +155,12 @@ export function isWorkerResponse(value: unknown): value is WorkerResponse {
         PROCESSING_STAGES.includes(value.stage as ProcessingStage)
       );
     case 'done':
-      return isRecord(value.report) && isRecord(value.report.stats);
+      return (
+        isRecord(value.report) &&
+        isRecord(value.report.stats) &&
+        Array.isArray(value.warnings) &&
+        value.warnings.every((w) => typeof w === 'string')
+      );
     case 'error':
       return (
         isRecord(value.error) &&

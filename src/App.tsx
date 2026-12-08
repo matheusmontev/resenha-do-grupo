@@ -9,15 +9,21 @@ import { HomePage } from './ui/pages/HomePage.tsx';
 import { NotFoundPage } from './ui/pages/NotFoundPage.tsx';
 import { ReportPage } from './ui/pages/ReportPage.tsx';
 import { StudioPage } from './ui/pages/StudioPage.tsx';
-import { useChatProcessor, type WorkerFactory } from './ui/processing/useChatProcessor.ts';
+import { usePreventFileDrop } from './ui/layout/usePreventFileDrop.ts';
+import {
+  useChatProcessor,
+  type ProcessorResult,
+  type WorkerFactory,
+} from './ui/processing/useChatProcessor.ts';
 import { matchRoute, navigate, normalizePath, useLocation } from './ui/router/router.ts';
 
 /**
  * Tabela de rotas: caminho exato (sem barra final) → página. Qualquer outro caminho mostra o 404.
  * O `#` não entra na escolha da rota.
  *
- * O `Report` real vive SÓ em memória, num estado do `App` (`report`), preenchido pelo processador do
- * Estúdio (`useChatProcessor`, também no `App`, para o processamento continuar entre rotas: U2).
+ * O `Report` real vive SÓ em memória, num estado do `App` (`result.report`), preenchido pelo processador do
+ * Estúdio (`useChatProcessor`, também no `App`, para o processamento continuar entre rotas: U2). Os avisos da
+ * leitura (`result.warnings`) ficam ao lado, fora do `Report`: aparecem no `/relatorio`, nunca no link.
  * Recarregar a página perde o relatório; `/relatorio` então mostra um aviso com link para o Estúdio.
  *
  * Como acrescentar rotas (próximas tarefas):
@@ -32,11 +38,12 @@ import { matchRoute, navigate, normalizePath, useLocation } from './ui/router/ro
 function routes(ctx: {
   processor: ReturnType<typeof useChatProcessor>;
   report: Report | null;
+  warnings: readonly string[];
 }): Record<string, () => ReactNode> {
   return {
     '/': () => <HomePage />,
     '/estudio': () => <StudioPage processor={ctx.processor} report={ctx.report} />,
-    '/relatorio': () => <ReportPage report={ctx.report} />,
+    '/relatorio': () => <ReportPage report={ctx.report} warnings={ctx.warnings} />,
     '/exemplo': () => <ExamplePage variant="grupo" report={reportGrupo} />,
     '/exemplo/dupla': () => <ExamplePage variant="dupla" report={reportDupla} />,
   };
@@ -49,14 +56,18 @@ export interface AppProps {
 
 export default function App({ createWorker }: AppProps = {}) {
   const { pathname } = useLocation();
-  const [report, setReport] = useState<Report | null>(null);
-  const onReport = useCallback((next: Report) => {
-    setReport(next);
+  const [result, setResult] = useState<ProcessorResult | null>(null);
+  const onResult = useCallback((next: ProcessorResult) => {
+    setResult(next);
     // Só leva ao relatório quem ainda está no Estúdio; quem saiu encontra o aviso "pronta" ao voltar.
     if (normalizePath(window.location.pathname) === '/estudio') navigate('/relatorio');
   }, []);
-  const processor = useChatProcessor({ onReport, createWorker });
-  const render = matchRoute(routes({ processor, report }), pathname) ?? (() => <NotFoundPage />);
+  const processor = useChatProcessor({ onResult, createWorker });
+  // Soltar um arquivo fora da área de envio abriria o arquivo na aba e perderia tudo o que está em memória.
+  usePreventFileDrop();
+  const report = result?.report ?? null;
+  const warnings = result?.warnings ?? [];
+  const render = matchRoute(routes({ processor, report, warnings }), pathname) ?? (() => <NotFoundPage />);
   // `key` = caminho: trocar de página (até entre /exemplo e /exemplo/dupla) recomeça o estado da página
   // e tira a página da tela de erro. O cabeçalho fica fora do boundary: sempre dá para navegar.
   return (
