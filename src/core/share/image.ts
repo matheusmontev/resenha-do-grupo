@@ -227,8 +227,16 @@ export function wrapText(
 
 const PAD = 96;
 const CONTENT_W = CARD_WIDTH - PAD * 2;
-const FOOTER_Y = CARD_HEIGHT - 80;
+/** Linha de base da 1ª linha do rodapé (são duas). */
+const FOOTER_Y = CARD_HEIGHT - 108;
+/** Rodapé fixo, em duas linhas curtas para nunca cortar. */
+export const CARD_FOOTER = ['Feito na Resenha do Grupo', 'a conversa não saiu do aparelho'] as const;
+/** Linha com valor e complemento juntos. */
 const ROW_H = 130;
+/** Linha alta: o complemento não coube ao lado do valor e vai para uma 3ª linha. */
+const ROW_H_TALL = 172;
+/** Espaço reservado para a linha "+N" abaixo das linhas. */
+const MORE_SPACE = 72;
 const ROW_GAP = 20;
 const EDGE = 6;
 const SHADOW = 12;
@@ -318,16 +326,30 @@ function drawBars(ctx: CardContext, bars: StoryBars, y: number, color: string): 
   return y + h + SHADOW + 40;
 }
 
-function drawRow(ctx: CardContext, row: StoryRow, y: number): void {
-  sticker(ctx, PAD, y, CONTENT_W, ROW_H, CARD_COLORS.paper);
+const TEXT_X = PAD + 160;
+const TEXT_W = CONTENT_W - 200;
+
+/** Altura da linha: alta quando "valor · complemento" não cabe numa linha só. */
+function rowHeight(ctx: CardContext, row: StoryRow): number {
+  if (!row.detail) return ROW_H;
+  ctx.font = cardFont(700, 36);
+  return ctx.measureText(`${row.value} · ${row.detail}`).width <= TEXT_W ? ROW_H : ROW_H_TALL;
+}
+
+function drawRow(ctx: CardContext, row: StoryRow, y: number, h: number): void {
+  sticker(ctx, PAD, y, CONTENT_W, h, CARD_COLORS.paper);
   ctx.textBaseline = 'middle';
-  text(ctx, row.emoji, PAD + 40, y + ROW_H / 2 + 4, { weight: 400, size: 68, color: CARD_COLORS.ink });
-  const textX = PAD + 160;
-  const textW = CONTENT_W - 200;
+  text(ctx, row.emoji, PAD + 40, y + h / 2 + 4, { weight: 400, size: 68, color: CARD_COLORS.ink });
   ctx.textBaseline = 'alphabetic';
-  text(ctx, row.name, textX, y + 58, { weight: 900, size: 50, color: CARD_COLORS.ink, maxWidth: textW });
-  const second = row.detail ? `${row.value} · ${row.detail}` : row.value;
-  text(ctx, second, textX, y + 104, { weight: 700, size: 36, color: CARD_COLORS.muted, maxWidth: textW });
+  const name = { weight: 900, size: 50, color: CARD_COLORS.ink, maxWidth: TEXT_W };
+  const muted = { weight: 700, size: 36, color: CARD_COLORS.muted, maxWidth: TEXT_W };
+  text(ctx, row.name, TEXT_X, y + 58, name);
+  if (h === ROW_H) {
+    text(ctx, row.detail ? `${row.value} · ${row.detail}` : row.value, TEXT_X, y + 104, muted);
+  } else {
+    text(ctx, row.value, TEXT_X, y + 104, muted);
+    text(ctx, row.detail ?? '', TEXT_X, y + 148, { ...muted, size: 34 });
+  }
 }
 
 /** Desenha o card inteiro (1080 × 1920) no contexto. O contexto já deve ter esse tamanho. */
@@ -389,32 +411,40 @@ export function drawCard(
   if (card.bars)
     y = drawBars(ctx, card.bars, y, tone.bg === CARD_COLORS.accent ? CARD_COLORS.primary : tone.bg);
 
-  // Linhas: só as que cabem; se faltar espaço, a última vaga vira "+N".
-  const bottom = FOOTER_Y - 90;
-  const fits = Math.max(0, Math.floor((bottom - y + ROW_GAP) / (ROW_H + ROW_GAP + SHADOW)));
-  let rows = card.rows;
-  let more = card.more;
-  if (rows.length > fits) {
-    const shown = Math.max(0, fits - 1);
-    const hidden = rows.length - shown;
-    rows = rows.slice(0, shown);
-    more = `+${hidden} na resenha completa`;
+  // Linhas: só as que cabem acima do rodapé; se faltar espaço, o resto vira uma linha "+N".
+  const bottom = FOOTER_Y - 64;
+  const heights = card.rows.map((row) => rowHeight(ctx, row));
+  let shown = 0;
+  let end = y;
+  for (const [i, h] of heights.entries()) {
+    const remaining = heights.length - (i + 1);
+    const reserve = remaining > 0 || card.more ? MORE_SPACE : 0;
+    if (end + h + SHADOW + reserve > bottom) break;
+    end += h + SHADOW + ROW_GAP;
+    shown++;
   }
-  for (const row of rows) {
-    drawRow(ctx, row, y);
-    y += ROW_H + ROW_GAP + SHADOW;
+  let more = card.more;
+  if (shown < card.rows.length) {
+    // Com um "+N" já calculado pela UI, o número exato do que sobrou não é conhecido aqui.
+    more = card.more ? 'Mais na resenha completa' : `+${card.rows.length - shown} na resenha completa`;
+  }
+  for (let i = 0; i < shown; i++) {
+    drawRow(ctx, card.rows[i]!, y, heights[i]!);
+    y += heights[i]! + SHADOW + ROW_GAP;
   }
   if (more) {
     text(ctx, more, PAD, y + 50, { weight: 700, size: 42, color: tone.text, maxWidth: CONTENT_W });
   }
 
-  // Rodapé.
-  text(ctx, 'Feito na Resenha do Grupo · a conversa não saiu do aparelho', CARD_WIDTH / 2, FOOTER_Y, {
-    weight: 700,
-    size: 32,
-    color: tone.text,
-    align: 'center',
-    maxWidth: CONTENT_W,
+  // Rodapé: duas linhas curtas e centralizadas.
+  CARD_FOOTER.forEach((line, i) => {
+    text(ctx, line, CARD_WIDTH / 2, FOOTER_Y + i * 46, {
+      weight: i === 0 ? 900 : 700,
+      size: 32,
+      color: tone.text,
+      align: 'center',
+      maxWidth: CONTENT_W,
+    });
   });
   ctx.restore();
 }

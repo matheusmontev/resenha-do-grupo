@@ -21,8 +21,8 @@ import {
 import { displayTitle, hourTotals, joinNames, peakIndex } from '../report/helpers.ts';
 
 const MEDALS = ['🥇', '🥈', '🥉'] as const;
-/** Máximo de linhas por tela (o resto vira "+N"). */
-const MAX_ROWS = 5;
+/** Máximo de linhas por tela (o resto vira "+N"): 4 linhas altas ainda cabem no card 1080 × 1920. */
+const MAX_ROWS = 4;
 
 function limitRows(
   rows: StoryRow[],
@@ -178,7 +178,8 @@ function closing(report: Report): StoryCard {
     {
       emoji: '📈',
       name: plural(stats.busiestDay.count, 'mensagem', 'mensagens'),
-      value: `no dia mais agitado (${formatIsoDay(stats.busiestDay.date)})`,
+      value: 'no dia mais agitado',
+      detail: formatIsoDay(stats.busiestDay.date),
     },
     {
       emoji: '🤫',
