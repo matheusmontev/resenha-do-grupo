@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ChatStats, Report } from '../types.ts';
-import { ARCHETYPES, quantize } from './archetypes.ts';
+import { ARCHETYPES, meetsMin } from './archetypes.ts';
 import { TROPHIES } from './catalog.ts';
 import { formatPercent, pluralDecimal } from './format.ts';
 import { buildReport, computeTrophies } from './index.ts';
@@ -171,9 +171,13 @@ describe('item 5 — valor inválido tira só aquela pessoa (T2)', () => {
         byName(s, 'Bia').conversationStarts = bia;
         byName(s, 'Caio').conversationStarts = 1;
       });
+    // Ciclo 3 (item 4): a Bia inválida sai da disputa, então a proporção usa só Ana e Caio
+    // (10 ÷ 11 × 2 ≈ 1,82 → frase do meio). O NaN não derruba a frase para o nível mais leve.
     const broken = trophy(set(Number.NaN), 'puxa-assunto');
+    expect(broken?.winner).toBe('Ana');
+    expect(broken?.phrase).toContain('O silêncio nunca dura muito');
+    // Vizinho: Bia válida com 0 entra na disputa (10 ÷ 11 × 3 ≈ 2,73 → frase mais forte).
     const valid = trophy(set(0), 'puxa-assunto');
-    expect(broken?.phrase).toBe(valid?.phrase);
     expect(valid?.phrase).toContain('Quase todo recomeço');
   });
 
@@ -220,13 +224,13 @@ describe('item 6 — Abre-Alas com data fora da faixa do Date (T2)', () => {
 });
 
 describe('item 7 — limite exato de 1,5× (T3)', () => {
-  it('quantize tira o ruído de 0,6 ÷ 0,4', () => {
+  it('o ruído de 0,6 ÷ 0,4 não tira o 1,5 (tolerância relativa de 1e-9)', () => {
     expect(0.6 / 0.4).toBeLessThan(1.5);
-    expect(quantize(0.6 / 0.4)).toBe(1.5);
+    expect(meetsMin(0.6 / 0.4, 1.5)).toBe(true);
   });
 
   it('vizinho: 1,499 continua abaixo de 1,5', () => {
-    expect(quantize(1.499)).toBeLessThan(1.5);
+    expect(meetsMin(1.499, 1.5)).toBe(false);
   });
 });
 

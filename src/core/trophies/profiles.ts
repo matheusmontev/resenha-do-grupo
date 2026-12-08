@@ -43,11 +43,13 @@ export function highlightsOf(p: PersonStats, stats: ChatStats): Profile['highlig
 
   const messages = valid(p.messages);
   add('Mensagens', Number.isFinite(messages) ? formatInteger(messages) : null);
-  const hour = peakIndex(p.byHour);
+  // Só as 24 horas válidas (0h–23h): posições extras de um array inválido não viram "24h".
+  const hour = peakIndex(p.byHour.slice(0, 24));
   add('Horário nobre', hour === null ? null : `${hour}h`);
-  const day = peakIndex(p.byWeekday);
+  const day = peakIndex(p.byWeekday.slice(0, 7));
   add('Dia favorito', day === null ? null : (WEEKDAY_NAMES[day] ?? null));
-  add('Emoji favorito', p.topEmojis[0]?.key || null);
+  const emoji = p.topEmojis[0];
+  add('Emoji favorito', emoji && emoji.key && valid(emoji.count) > 0 ? emoji.key : null);
   add(FAVORITE_WORD_LABEL, p.topWords[0]?.key || null);
   const reply = p.medianReplyMinutes === null ? Number.NaN : valid(p.medianReplyMinutes);
   add('Tempo de resposta', Number.isFinite(reply) ? formatMinutes(reply) : null);

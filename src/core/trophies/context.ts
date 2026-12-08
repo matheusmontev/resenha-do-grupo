@@ -67,10 +67,12 @@ export interface ChatContext {
    * (`replyPairsComplete`): `replyPairs` guarda no máximo 20 pares.
    */
   repliesReceived: Map<string, number>;
-  /** Soma de `count` (válidos) em `replyPairs`. */
-  repliesListed: number;
+  /** Destinatários com algum par de `replyPairs` inválido: a soma deles estaria incompleta (T1/T2). */
+  invalidReplyTargets: Set<string>;
   /** `true` se `replyPairs` tem menos de 20 pares, isto é, não foi cortada no top 20 (decisão T1). */
   replyPairsComplete: boolean;
+  /** Mediana das medianas de resposta válidas da conversa (calculada uma vez); `null` se houver < 2. */
+  replyMedian: number | null;
 }
 
 /** Limite de pares em `ChatStats.replyPairs` (top 20). */
@@ -79,9 +81,31 @@ export const REPLY_PAIRS_LIMIT = 20;
 /** Soma das mídias válidas, ou `NaN` se alguma for inválida. */
 const mediaOf = (p: PersonStats): number => Object.values(p.media).reduce((acc, v) => acc + valid(v), 0);
 
-/** Mensagens de texto (mensagens − mídias − apagadas, nunca negativo); `NaN` se algum valor for inválido. */
-export const textMessages = (p: PersonStats): number =>
-  Math.max(0, valid(p.messages) - mediaOf(p) - valid(p.deleted));
+/**
+ * Mensagens de texto (mensagens − mídias − apagadas). `NaN` se algum valor for inválido **ou** se mídias +
+ * apagadas passarem de `messages` (dado impossível: não vira 0 em silêncio).
+ */
+export function textMessages(p: PersonStats): number {
+  const texts = valid(p.messages) - mediaOf(p) - valid(p.deleted);
+  return texts >= 0 ? texts : Number.NaN;
+}
+
+/**
+ * Contagem limitada a uma por mensagem (áudios, risadas, perguntas, madrugada…): válida e ≤ `messages`,
+ * senão `NaN`. Assim um dado impossível tira só aquela pessoa e não entra nas taxas da conversa.
+ */
+export function perMessage(p: PersonStats, count: number): number {
+  const c = valid(count);
+  return c <= valid(p.messages) ? c : Number.NaN;
+}
+
+/** Palavras válidas da pessoa; `NaN` se os textos forem inválidos ou se houver palavras sem nenhum texto. */
+export function validWords(p: PersonStats): number {
+  const words = valid(p.words);
+  const texts = textMessages(p);
+  if (!Number.isFinite(texts) || (texts === 0 && words > 0)) return Number.NaN;
+  return words;
+}
 
 /** Contagem válida de `pair.<field>` de uma pessoa (0 se não houver entrada; `NaN` se inválida). */
 export function pairCount(
@@ -91,6 +115,19 @@ export function pairCount(
 ): number {
   const entry = stats.pair?.[field].find((c) => c.key === name);
   return entry ? valid(entry.count) : 0;
+}
+
+/** Medianas de resposta válidas (finitas e ≥ 0). */
+export function validReplyMedian(p: PersonStats): number {
+  return p.medianReplyMinutes === null ? Number.NaN : valid(p.medianReplyMinutes);
+}
+
+/** Mediana de uma lista (ordenada aqui); `null` se vazia. */
+export function median(values: readonly number[]): number | null {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
 export function buildContext(stats: ChatStats): ChatContext {
@@ -112,13 +149,16 @@ export function buildContext(stats: ChatStats): ChatContext {
   const validMessages = people.map(messages).filter(Number.isFinite);
 
   const repliesReceived = new Map<string, number>();
-  let repliesListed = 0;
+  const invalidReplyTargets = new Set<string>();
   for (const r of stats.replyPairs) {
     const count = valid(r.count);
-    if (!Number.isFinite(count)) continue;
+    if (!Number.isFinite(count)) {
+      invalidReplyTargets.add(r.to);
+      continue;
+    }
     repliesReceived.set(r.to, (repliesReceived.get(r.to) ?? 0) + count);
-    repliesListed += count;
   }
+  const medians = people.map(validReplyMedian).filter(Number.isFinite);
 
   return {
     stats,
@@ -129,20 +169,21 @@ export function buildContext(stats: ChatStats): ChatContext {
     sums: {
       messages: validMessages.reduce((a, b) => a + b, 0),
       messagesPeople: validMessages.length,
-      words: rate((p) => valid(p.words), textMessages),
-      audio: rate((p) => valid(p.media.audio), messages),
-      stickerAndGif: rate((p) => valid(p.media.sticker) + valid(p.media.gif), messages),
-      photoAndVideo: rate((p) => valid(p.media.image) + valid(p.media.video), messages),
-      night: rate((p) => valid(p.nightMessages), messages),
-      early: rate((p) => valid(p.earlyMessages), messages),
-      laughs: rate((p) => valid(p.laughs), messages),
-      questions: rate((p) => valid(p.questions), messages),
+      words: rate(validWords, textMessages),
+      audio: rate((p) => perMessage(p, p.media.audio), messages),
+      stickerAndGif: rate((p) => perMessage(p, valid(p.media.sticker) + valid(p.media.gif)), messages),
+      photoAndVideo: rate((p) => perMessage(p, valid(p.media.image) + valid(p.media.video)), messages),
+      night: rate((p) => perMessage(p, p.nightMessages), messages),
+      early: rate((p) => perMessage(p, p.earlyMessages), messages),
+      laughs: rate((p) => perMessage(p, p.laughs), messages),
+      questions: rate((p) => perMessage(p, p.questions), messages),
       emojis: rate((p) => valid(p.emojis), messages),
-      starts: rate((p) => valid(p.conversationStarts), messages),
-      loveWords: rate((p) => pairCount(stats, 'loveWords', p.name), messages),
+      starts: rate((p) => perMessage(p, p.conversationStarts), messages),
+      loveWords: rate((p) => perMessage(p, pairCount(stats, 'loveWords', p.name)), messages),
     },
     repliesReceived,
-    repliesListed,
+    invalidReplyTargets,
     replyPairsComplete: stats.replyPairs.length < REPLY_PAIRS_LIMIT,
+    replyMedian: medians.length >= 2 ? median(medians) : null,
   };
 }

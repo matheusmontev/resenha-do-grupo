@@ -77,5 +77,10 @@ describe('ponta a ponta: computeStats → buildReport', () => {
     expect(checkReport(report)).toEqual([]);
     expect(at('2024-06-01 07:30')).toBe(stats.range.start);
     expect(report.trophies.map((t) => t.id)).not.toContain('abre-alas');
+    // Oráculo concreto: as chaves de `pair.*` são os nomes, e o resultado é o que `computeStats` produz.
+    const byId = (id: string) => report.trophies.find((t) => t.id === id);
+    expect(byId('carinho')).toMatchObject({ winner: 'Lia', value: 12, coWinners: [] });
+    expect(byId('puxa-assunto')).toMatchObject({ winner: 'Lia', coWinners: [] });
+    expect(JSON.stringify(report.trophies)).not.toMatch(/grupo/);
   });
 });

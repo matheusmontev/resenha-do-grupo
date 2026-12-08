@@ -19,7 +19,15 @@
  * `level` escolhe uma delas pelos números (faixas de valor ou proporção sobre o total). Nada de sorteio.
  */
 import type { PersonStats } from '../types.ts';
-import { pairCount, textMessages, type ChatContext, type ChatWords } from './context.ts';
+import {
+  pairCount,
+  perMessage,
+  textMessages,
+  validReplyMedian,
+  validWords,
+  type ChatContext,
+  type ChatWords,
+} from './context.ts';
 import {
   formatDate,
   formatMinutes,
@@ -41,6 +49,12 @@ export interface PhraseInput {
 
 export type Phrase = (input: PhraseInput) => string;
 
+/** Concorrentes válidos de uma disputa: soma dos valores e quantidade de pessoas. */
+export interface ContenderPool {
+  total: number;
+  count: number;
+}
+
 export interface TrophyDef {
   id: string;
   emoji: string;
@@ -56,8 +70,11 @@ export interface TrophyDef {
   qualifies: (value: number, ctx: ChatContext) => boolean;
   /** Valor formatado em pt-BR. */
   label: (value: number) => string;
-  /** Nível da frase (0, 1 ou 2) a partir dos números. */
-  level: (value: number, ctx: ChatContext) => 0 | 1 | 2;
+  /**
+   * Nível da frase (0, 1 ou 2) a partir dos números. `pool` traz só os **concorrentes válidos** desta
+   * disputa (soma dos valores e quantidade): proporções nunca usam quem ficou de fora.
+   */
+  level: (value: number, ctx: ChatContext, pool: ContenderPool) => 0 | 1 | 2;
   /** Frases dos níveis 0, 1 e 2. */
   phrases: readonly [Phrase, Phrase, Phrase];
 }
@@ -77,6 +94,10 @@ const MIN_MESSAGES_FOR_REPLY = 5;
 const relativeShare = (value: number, total: number, n: number): number =>
   total > 0 && n > 0 ? (value / total) * n : 0;
 
+/** Proporção do valor sobre os concorrentes válidos da disputa (1 = exatamente a média deles). */
+const poolShare = (value: number, pool: ContenderPool): number =>
+  relativeShare(value, pool.total, pool.count);
+
 /** Contagem válida de uma pessoa (atalho para `valid`). */
 const v = valid;
 
@@ -84,19 +105,24 @@ const v = valid;
 function averageWords(p: PersonStats): number | null {
   const texts = textMessages(p);
   if (!(texts >= MIN_TEXTS_FOR_AVERAGE)) return null;
-  return v(p.words) / texts;
+  return validWords(p) / texts;
 }
 
-/** Proporção de mensagens no sábado + domingo. */
+/**
+ * Proporção de mensagens no sábado + domingo. Exige `byWeekday` completo (7 dias válidos) e proporção
+ * entre 0 e 1: um array truncado não vira 0 em silêncio.
+ */
 function weekendShare(p: PersonStats): number | null {
   const messages = v(p.messages);
   if (!(messages >= MIN_MESSAGES_FOR_RATE)) return null;
-  return (v(p.byWeekday[0] ?? 0) + v(p.byWeekday[6] ?? 0)) / messages;
+  if (p.byWeekday.length !== 7 || !p.byWeekday.every((d) => Number.isFinite(v(d)))) return Number.NaN;
+  const share = (v(p.byWeekday[0]!) + v(p.byWeekday[6]!)) / messages;
+  return share <= 1 ? share : Number.NaN;
 }
 
 /** Mediana de resposta válida (≥ 0, finita) de quem tem mensagens suficientes. */
 const replyMedian = (p: PersonStats): number | null =>
-  v(p.messages) >= MIN_MESSAGES_FOR_REPLY && p.medianReplyMinutes !== null ? v(p.medianReplyMinutes) : null;
+  v(p.messages) >= MIN_MESSAGES_FOR_REPLY ? validReplyMedian(p) : null;
 
 const wordsPerText = (n: number) => `${pluralDecimal(n, 'palavra', 'palavras')} por mensagem`;
 
@@ -109,7 +135,7 @@ export const TROPHIES: readonly TrophyDef[] = [
     metric: (p) => v(p.messages),
     qualifies: (value) => value >= 1,
     label: (value) => plural(value, 'mensagem', 'mensagens'),
-    level: (value, ctx) => band(relativeShare(value, ctx.sums.messages, ctx.sums.messagesPeople), 1.25, 2),
+    level: (value, _ctx, pool) => band(poolShare(value, pool), 1.25, 2),
     phrases: [
       () => 'Liderou por pouco, mas liderou. Cada mensagem contou nessa disputa apertada.',
       () => 'Se cada mensagem valesse um real, já dava para bancar o churrasco do ano inteiro.',
@@ -139,7 +165,7 @@ export const TROPHIES: readonly TrophyDef[] = [
     emoji: '🎙️',
     title: 'Podcast Não Autorizado',
     scope: 'ambos',
-    metric: (p) => v(p.media.audio),
+    metric: (p) => perMessage(p, p.media.audio),
     qualifies: (value) => value >= 3,
     label: (value) => plural(value, 'áudio', 'áudios'),
     level: (value) => band(value, 20, 100),
@@ -155,7 +181,7 @@ export const TROPHIES: readonly TrophyDef[] = [
     emoji: '🃏',
     title: 'Álbum Completo',
     scope: 'ambos',
-    metric: (p) => v(p.media.sticker),
+    metric: (p) => perMessage(p, p.media.sticker),
     qualifies: (value) => value >= 3,
     label: (value) => plural(value, 'figurinha', 'figurinhas'),
     level: (value) => band(value, 20, 100),
@@ -170,7 +196,7 @@ export const TROPHIES: readonly TrophyDef[] = [
     emoji: '📸',
     title: 'Paparazzi Oficial',
     scope: 'ambos',
-    metric: (p) => v(p.media.image) + v(p.media.video),
+    metric: (p) => perMessage(p, v(p.media.image) + v(p.media.video)),
     qualifies: (value) => value >= 3,
     label: (value) => plural(value, 'foto ou vídeo', 'fotos e vídeos'),
     level: (value) => band(value, 20, 100),
@@ -185,7 +211,7 @@ export const TROPHIES: readonly TrophyDef[] = [
     emoji: '🎞️',
     title: 'Acervo de GIFs',
     scope: 'ambos',
-    metric: (p) => v(p.media.gif),
+    metric: (p) => perMessage(p, p.media.gif),
     qualifies: (value) => value >= 3,
     label: (value) => plural(value, 'GIF', 'GIFs'),
     level: (value) => band(value, 10, 50),
@@ -202,7 +228,7 @@ export const TROPHIES: readonly TrophyDef[] = [
     scope: 'ambos',
     metric: (p) => {
       const messages = v(p.messages);
-      const laughs = v(p.laughs);
+      const laughs = perMessage(p, p.laughs);
       const rate = v(p.laughRate);
       return messages >= MIN_MESSAGES_FOR_RATE && laughs >= 5 && rate <= 1 ? rate : null;
     },
@@ -220,7 +246,7 @@ export const TROPHIES: readonly TrophyDef[] = [
     emoji: '🦉',
     title: 'Turno da Madrugada',
     scope: 'ambos',
-    metric: (p) => v(p.nightMessages),
+    metric: (p) => perMessage(p, p.nightMessages),
     qualifies: (value) => value >= 3,
     label: (value) => `${plural(value, 'mensagem', 'mensagens')} entre 0h e 5h`,
     level: (value) => band(value, 20, 100),
@@ -235,7 +261,7 @@ export const TROPHIES: readonly TrophyDef[] = [
     emoji: '🌄',
     title: 'Turno da Manhã',
     scope: 'ambos',
-    metric: (p) => v(p.earlyMessages),
+    metric: (p) => perMessage(p, p.earlyMessages),
     qualifies: (value) => value >= 3,
     label: (value) => `${plural(value, 'mensagem', 'mensagens')} entre 5h e 9h`,
     level: (value) => band(value, 20, 100),
@@ -250,10 +276,10 @@ export const TROPHIES: readonly TrophyDef[] = [
     emoji: '🔔',
     title: 'Fim do Silêncio',
     scope: 'ambos',
-    metric: (p) => v(p.conversationStarts),
+    metric: (p) => perMessage(p, p.conversationStarts),
     qualifies: (value) => value >= 2,
     label: (value) => plural(value, 'conversa iniciada', 'conversas iniciadas'),
-    level: (value, ctx) => band(relativeShare(value, ctx.sums.starts.count, ctx.n), 1.3, 2),
+    level: (value, _ctx, pool) => band(poolShare(value, pool), 1.3, 2),
     phrases: [
       () => 'Volta e meia é quem quebra o silêncio. Sem pressão, só um "e aí?" estratégico.',
       () => 'O silêncio nunca dura muito: chega com um "viu isso?" e pronto, assunto para a tarde toda.',
@@ -297,7 +323,7 @@ export const TROPHIES: readonly TrophyDef[] = [
     emoji: '🫣',
     title: 'Arquivo Secreto',
     scope: 'ambos',
-    metric: (p) => v(p.deleted),
+    metric: (p) => perMessage(p, p.deleted),
     qualifies: (value) => value >= 2,
     label: (value) => plural(value, 'mensagem apagada', 'mensagens apagadas'),
     level: (value) => band(value, 10, 50),
@@ -312,7 +338,7 @@ export const TROPHIES: readonly TrophyDef[] = [
     emoji: '✏️',
     title: 'Revisão Final',
     scope: 'ambos',
-    metric: (p) => v(p.edited),
+    metric: (p) => perMessage(p, p.edited),
     qualifies: (value) => value >= 2,
     label: (value) => plural(value, 'mensagem editada', 'mensagens editadas'),
     level: (value) => band(value, 10, 50),
@@ -327,7 +353,7 @@ export const TROPHIES: readonly TrophyDef[] = [
     emoji: '🤔',
     title: 'Interrogatório Aberto',
     scope: 'ambos',
-    metric: (p) => v(p.questions),
+    metric: (p) => perMessage(p, p.questions),
     qualifies: (value) => value >= 5,
     label: (value) => plural(value, 'pergunta', 'perguntas'),
     level: (value) => band(value, 30, 200),
@@ -359,7 +385,7 @@ export const TROPHIES: readonly TrophyDef[] = [
     emoji: '🎤',
     title: 'Palestra Sem Intervalo',
     scope: 'ambos',
-    metric: (p) => v(p.longestMonologue),
+    metric: (p) => perMessage(p, p.longestMonologue),
     qualifies: (value) => value >= 8,
     label: (value) => plural(value, 'mensagem seguida', 'mensagens seguidas'),
     level: (value) => band(value, 15, 40),
@@ -458,10 +484,14 @@ export const TROPHIES: readonly TrophyDef[] = [
     scope: 'grupo',
     // Só com a lista de pares completa (decisão T1): com o corte no top 20, a soma pode premiar a pessoa
     // errada.
-    metric: (p, ctx) => (ctx.replyPairsComplete ? (ctx.repliesReceived.get(p.name) ?? 0) : null),
+    // Quem tem algum par inválido fica de fora: a soma dele estaria incompleta.
+    metric: (p, ctx) =>
+      ctx.replyPairsComplete && !ctx.invalidReplyTargets.has(p.name)
+        ? (ctx.repliesReceived.get(p.name) ?? 0)
+        : null,
     qualifies: (value) => value >= 5,
     label: (value) => plural(value, 'resposta recebida', 'respostas recebidas'),
-    level: (value, ctx) => band(relativeShare(value, ctx.repliesListed, ctx.n), 1.3, 2),
+    level: (value, _ctx, pool) => band(poolShare(value, pool), 1.3, 2),
     phrases: [
       () => 'Quando fala, alguém responde. Sempre. Isso é ter moral.',
       ({ words }) => `Basta mandar uma mensagem que ${words.o} inteiro corre para responder.`,
@@ -489,7 +519,7 @@ export const TROPHIES: readonly TrophyDef[] = [
     emoji: '💘',
     title: 'Coração Mole',
     scope: 'dupla',
-    metric: (p, ctx) => pairCount(ctx.stats, 'loveWords', p.name),
+    metric: (p, ctx) => perMessage(p, pairCount(ctx.stats, 'loveWords', p.name)),
     qualifies: (value) => value >= 3,
     label: (value) => plural(value, 'mensagem carinhosa', 'mensagens carinhosas'),
     level: (value) => band(value, 20, 100),
@@ -505,7 +535,7 @@ export const TROPHIES: readonly TrophyDef[] = [
     emoji: '☀️',
     title: 'Bom Dia de Plantão',
     scope: 'dupla',
-    metric: (p, ctx) => pairCount(ctx.stats, 'goodMorning', p.name),
+    metric: (p, ctx) => perMessage(p, pairCount(ctx.stats, 'goodMorning', p.name)),
     qualifies: (value) => value >= 3,
     label: (value) => plural(value, 'bom-dia', 'bons-dias'),
     level: (value) => band(value, 20, 100),
@@ -520,7 +550,7 @@ export const TROPHIES: readonly TrophyDef[] = [
     emoji: '🌙',
     title: 'Encerra o Expediente',
     scope: 'dupla',
-    metric: (p, ctx) => pairCount(ctx.stats, 'goodNight', p.name),
+    metric: (p, ctx) => perMessage(p, pairCount(ctx.stats, 'goodNight', p.name)),
     qualifies: (value) => value >= 3,
     label: (value) => plural(value, 'boa-noite', 'boas-noites'),
     level: (value) => band(value, 20, 100),

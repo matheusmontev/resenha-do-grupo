@@ -3,8 +3,9 @@
  *
  * Cada arquétipo "pontuado" mede o quanto a pessoa foge da média da conversa numa característica
  * (ex.: proporção de áudios dela ÷ proporção de áudios da conversa). Só pontua quem passa de um
- * mínimo absoluto e de um mínimo relativo (`min`). As pontuações são comparadas com 6 casas decimais
- * (`quantize`), para uma razão exata como 0,6 ÷ 0,4 contar como 1,5 (decisão T3).
+ * mínimo absoluto e de um mínimo relativo (`min`). A razão é calculada em cruz (inteiros, sem dividir duas
+ * vezes) e o mínimo aceita só a tolerância relativa de 1e-9 (`meetsMin`): 0,6 ÷ 0,4 conta como 1,5, mas
+ * 1,4999998 não (decisão T3). A ordenação usa a pontuação original, sem arredondar.
  *
  * A distribuição é gulosa e determinística:
  * 1. Em grupo (3+ pessoas com `messages` válido), quem mandou menos de 1/4 da média de mensagens vira
@@ -16,13 +17,22 @@
  *    `ceil(pessoas / arquétipos aplicáveis)` pessoas — assim, num grupo, eles não saem todos iguais.
  * 4. Quem sobrar vira **Equilíbrio em Pessoa**.
  *
- * Entrada fora do contrato (decisão T2): campo inválido (não finito ou negativo) só tira aquela pessoa
- * daquele arquétipo; as taxas da conversa (`ctx.sums`) já ignoram esses valores.
+ * Entrada fora do contrato (decisão T2): campo inválido (não finito, negativo ou, nas contagens de no
+ * máximo uma por mensagem, maior que `messages`) só tira aquela pessoa daquele arquétipo; as taxas da
+ * conversa (`ctx.sums`) já ignoram esses valores.
  *
  * Textos fixos e originais, sem gênero marcado; nenhum texto de mensagem entra aqui.
  */
 import type { Archetype, PersonStats } from '../types.ts';
-import { pairCount, textMessages, type ChatContext, type ChatRate } from './context.ts';
+import {
+  pairCount,
+  perMessage,
+  textMessages,
+  validReplyMedian,
+  validWords,
+  type ChatContext,
+  type ChatRate,
+} from './context.ts';
 import { valid } from './format.ts';
 
 interface ScoredArchetype {
@@ -31,12 +41,15 @@ interface ScoredArchetype {
   group?: boolean;
   /** Pontuação (quanto maior, mais a cara da pessoa) ou `null` se não se aplica. */
   score: (p: PersonStats, ctx: ChatContext) => number | null;
-  /** Pontuação mínima para valer (comparada depois de `quantize`). */
+  /** Pontuação mínima para valer (ver `meetsMin`). */
   min: number;
 }
 
-/** Arredonda a pontuação para 6 casas: tira o ruído de ponto flutuante das divisões (T3). */
-export const quantize = (score: number): number => Math.round(score * 1e6) / 1e6;
+/** Tolerância relativa do mínimo: só absorve o ruído de ponto flutuante (decisão T3). */
+const MIN_TOLERANCE = 1e-9;
+
+/** `score ≥ min`, aceitando apenas o erro relativo de 1e-9 (1,4999998 continua abaixo de 1,5). */
+export const meetsMin = (score: number, min: number): boolean => score >= min * (1 - MIN_TOLERANCE);
 
 /**
  * (taxa da pessoa) ÷ (taxa da conversa). `null` se a pessoa não tem o mínimo absoluto ou se algum
@@ -48,20 +61,6 @@ function ratio(personCount: number, personBase: number, chat: ChatRate, minCount
   if (!(count >= minCount) || !(base > 0) || !(chat.count > 0) || !(chat.base > 0)) return null;
   return (count * chat.base) / (base * chat.count);
 }
-
-/** Mediana de uma lista não vazia. */
-function median(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
-}
-
-/** Medianas de resposta válidas (finitas e ≥ 0). */
-const validMedians = (ctx: ChatContext): number[] =>
-  ctx.people.flatMap((p) => {
-    const m = p.medianReplyMinutes === null ? Number.NaN : valid(p.medianReplyMinutes);
-    return Number.isFinite(m) ? [m] : [];
-  });
 
 export const ARCHETYPES = {
   motor: {
@@ -161,7 +160,8 @@ const SCORED: readonly ScoredArchetype[] = [
     archetype: ARCHETYPES.coracao,
     group: false,
     // Mesmo critério dos outros (≥ 1,5× a taxa da conversa). Fica no topo da lista para ganhar empates.
-    score: (p, ctx) => ratio(pairCount(ctx.stats, 'loveWords', p.name), p.messages, ctx.sums.loveWords, 3),
+    score: (p, ctx) =>
+      ratio(perMessage(p, pairCount(ctx.stats, 'loveWords', p.name)), p.messages, ctx.sums.loveWords, 3),
     min: 1.5,
   },
   {
@@ -175,19 +175,29 @@ const SCORED: readonly ScoredArchetype[] = [
   },
   {
     archetype: ARCHETYPES.microfone,
-    score: (p, ctx) => ratio(p.media.audio, p.messages, ctx.sums.audio, 5),
+    score: (p, ctx) => ratio(perMessage(p, p.media.audio), p.messages, ctx.sums.audio, 5),
     min: 1.5,
   },
   {
     archetype: ARCHETYPES.figurinhas,
     score: (p, ctx) =>
-      ratio(valid(p.media.sticker) + valid(p.media.gif), p.messages, ctx.sums.stickerAndGif, 5),
+      ratio(
+        perMessage(p, valid(p.media.sticker) + valid(p.media.gif)),
+        p.messages,
+        ctx.sums.stickerAndGif,
+        5,
+      ),
     min: 1.5,
   },
   {
     archetype: ARCHETYPES.paparazzi,
     score: (p, ctx) =>
-      ratio(valid(p.media.image) + valid(p.media.video), p.messages, ctx.sums.photoAndVideo, 5),
+      ratio(
+        perMessage(p, valid(p.media.image) + valid(p.media.video)),
+        p.messages,
+        ctx.sums.photoAndVideo,
+        5,
+      ),
     min: 1.5,
   },
   {
@@ -195,28 +205,28 @@ const SCORED: readonly ScoredArchetype[] = [
     // Palavras por mensagem de texto da pessoa ÷ a da conversa; exige 10 mensagens **de texto**.
     score: (p, ctx) => {
       const texts = textMessages(p);
-      return texts >= 10 ? ratio(p.words, texts, ctx.sums.words, 1) : null;
+      return texts >= 10 ? ratio(validWords(p), texts, ctx.sums.words, 1) : null;
     },
     min: 1.4,
   },
   {
     archetype: ARCHETYPES.coruja,
-    score: (p, ctx) => ratio(p.nightMessages, p.messages, ctx.sums.night, 5),
+    score: (p, ctx) => ratio(perMessage(p, p.nightMessages), p.messages, ctx.sums.night, 5),
     min: 1.5,
   },
   {
     archetype: ARCHETYPES.despertador,
-    score: (p, ctx) => ratio(p.earlyMessages, p.messages, ctx.sums.early, 5),
+    score: (p, ctx) => ratio(perMessage(p, p.earlyMessages), p.messages, ctx.sums.early, 5),
     min: 1.5,
   },
   {
     archetype: ARCHETYPES.plateia,
-    score: (p, ctx) => ratio(p.laughs, p.messages, ctx.sums.laughs, 5),
+    score: (p, ctx) => ratio(perMessage(p, p.laughs), p.messages, ctx.sums.laughs, 5),
     min: 1.4,
   },
   {
     archetype: ARCHETYPES.detetive,
-    score: (p, ctx) => ratio(p.questions, p.messages, ctx.sums.questions, 5),
+    score: (p, ctx) => ratio(perMessage(p, p.questions), p.messages, ctx.sums.questions, 5),
     min: 1.4,
   },
   {
@@ -226,19 +236,18 @@ const SCORED: readonly ScoredArchetype[] = [
   },
   {
     archetype: ARCHETYPES.ligeiro,
+    // A mediana da conversa vem pronta do contexto (calculada uma vez por relatório).
     score: (p, ctx) => {
-      const mine = p.medianReplyMinutes === null ? Number.NaN : valid(p.medianReplyMinutes);
-      if (!Number.isFinite(mine) || !(valid(p.messages) >= 5)) return null;
-      const all = validMedians(ctx);
-      if (all.length < 2) return null;
+      const mine = validReplyMedian(p);
+      if (!Number.isFinite(mine) || !(valid(p.messages) >= 5) || ctx.replyMedian === null) return null;
       // Piso de 0,5 min para quem responde "na hora" não ter pontuação infinita.
-      return median(all) / Math.max(mine, 0.5);
+      return ctx.replyMedian / Math.max(mine, 0.5);
     },
     min: 2,
   },
   {
     archetype: ARCHETYPES.quebraGelo,
-    score: (p, ctx) => ratio(p.conversationStarts, p.messages, ctx.sums.starts, 3),
+    score: (p, ctx) => ratio(perMessage(p, p.conversationStarts), p.messages, ctx.sums.starts, 3),
     min: 1.5,
   },
 ];
@@ -261,10 +270,10 @@ export function assignArchetypes(ctx: ChatContext): Map<string, Archetype> {
   ctx.people.forEach((p, person) => {
     if (result.has(p.name)) return;
     applicable.forEach((a, archetype) => {
-      const raw = a.score(p, ctx);
-      if (raw === null || !Number.isFinite(raw)) return;
-      const score = quantize(raw);
-      if (score >= a.min) candidates.push({ person, archetype, score });
+      const score = a.score(p, ctx);
+      if (score !== null && Number.isFinite(score) && meetsMin(score, a.min)) {
+        candidates.push({ person, archetype, score });
+      }
     });
   });
   candidates.sort((x, y) => y.score - x.score || x.person - y.person || x.archetype - y.archetype);

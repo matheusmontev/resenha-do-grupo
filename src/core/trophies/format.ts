@@ -50,8 +50,11 @@ const MAX_DATE_MS = 8.64e15;
 /** Timestamp que `Date`/`Intl` aceitam; fora disso `formatDate` lançaria `RangeError`. */
 export const isValidDate = (ts: number): boolean => Number.isFinite(ts) && Math.abs(ts) <= MAX_DATE_MS;
 
-/** Contagem/valor válido (finito e ≥ 0) ou `NaN`. `NaN` se propaga nas contas e tira a pessoa da disputa. */
-export const valid = (n: number): number => (Number.isFinite(n) && n >= 0 ? n : Number.NaN);
+/**
+ * Contagem/valor válido (finito e ≥ 0) ou `NaN`. `NaN` se propaga nas contas e tira a pessoa da disputa.
+ * `-0` vira `0` (senão o `Intl` escreveria "-0").
+ */
+export const valid = (n: number): number => (Number.isFinite(n) && n >= 0 ? (n === 0 ? 0 : n) : Number.NaN);
 
 /**
  * Duração em minutos, legível: "menos de 1 min", "4 min", "1 h", "2 h 15 min".

@@ -40,7 +40,8 @@ function award(def: TrophyDef, ctx: ChatContext): Trophy | null {
   if (podium.winners.length > MAX_SHARED_WINNERS) return null;
   if (!def.qualifies(podium.value, ctx)) return null;
 
-  const phrase = def.phrases[def.level(podium.value, ctx)];
+  const pool = { total: contenders.reduce((acc, c) => acc + c.value, 0), count: contenders.length };
+  const phrase = def.phrases[def.level(podium.value, ctx, pool)];
   return {
     id: def.id,
     emoji: def.emoji,
