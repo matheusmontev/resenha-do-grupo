@@ -144,6 +144,11 @@ export function cardTexts(card: StoryCard): string[] {
  * O título vira minúsculas sem acento; sem título (ou só símbolos), "resenha-conversa-…".
  */
 export function cardFileName(title: string | undefined, index: number, id: StoryScreenId): string {
+  return `resenha-${fileSlug(title)}-${index + 1}-${id}.png`;
+}
+
+/** Parte do nome de arquivo tirada do título da conversa: sem acento, minúscula, até 40 caracteres. */
+export function fileSlug(title: string | undefined): string {
   const slug = (title ?? '')
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
@@ -152,7 +157,7 @@ export function cardFileName(title: string | undefined, index: number, id: Story
     .replace(/^-+|-+$/g, '')
     .slice(0, 40)
     .replace(/-+$/, '');
-  return `resenha-${slug || 'conversa'}-${index + 1}-${id}.png`;
+  return slug || 'conversa';
 }
 
 // ---------------------------------------------------------------------------
