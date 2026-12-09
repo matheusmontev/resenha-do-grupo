@@ -33,7 +33,7 @@ export function namedBlob(parts: BlobPart[], name: string): WorkerFile {
 }
 
 /** Bytes de um `.zip` com os arquivos dados. */
-export async function zipBytes(files: Record<string, string>): Promise<Uint8Array> {
+export async function zipBytes(files: Record<string, string | Uint8Array>): Promise<Uint8Array> {
   const zip = new JSZip();
   for (const [path, content] of Object.entries(files)) zip.file(path, content);
   return zip.generateAsync({ type: 'uint8array' });

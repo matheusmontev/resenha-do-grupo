@@ -8,7 +8,7 @@ import { isDenseList, isReportShape } from './reportShape.ts';
 import { reportDupla, reportGrupo } from '../mocks/index.ts';
 import type { Report } from '../core/types.ts';
 import { generateLargeChat } from '../../tests/fixtures/conversa-grande.ts';
-import { LATIN1_WARNING } from '../core/parser/read.ts';
+import { LATIN1_WARNING, READ_CHUNK_BYTES } from '../core/parser/read.ts';
 import {
   processExport,
   progressReporter,
@@ -101,6 +101,19 @@ describe('processExport: conversas válidas', () => {
   it('o relatório sobrevive ao structuredClone (é o que o postMessage faz)', async () => {
     const { report } = await run(namedBlob([FIXTURES.androidGrupo], 'conversa.txt'));
     expect(structuredClone(report)).toEqual(report);
+  });
+
+  it('zip grande com mídia: a leitura dos bytes manda progresso a cada bloco (mantém o watchdog vivo)', async () => {
+    // ~3 blocos de leitura: o .txt e uma "foto" de bytes aleatórios (não comprime).
+    const photo = new Uint8Array(READ_CHUNK_BYTES * 2 + 1000).map(() => Math.floor(Math.random() * 256));
+    const bytes = await zipBytes({
+      'Conversa do WhatsApp com Grupo.txt': FIXTURES.androidGrupo,
+      'IMG-1.jpg': photo,
+    });
+    const { updates } = await run(namedBlob([bytes.slice().buffer], 'exportacao.zip'));
+    const reading = updates.filter((u) => u.stage === 'reading').map((u) => u.percent);
+    expect(reading.length).toBeGreaterThanOrEqual(3);
+    expect(reading.every((p) => p >= 0 && p <= 15)).toBe(true);
   });
 
   it('funciona sem onProgress', async () => {

@@ -114,9 +114,10 @@ describe('falhas do worker e do arquivo (achado 5)', () => {
   it('arquivo local que não pode ser lido → pede outra cópia local, pelo pipeline real', async () => {
     renderApp('/estudio', () => new InlineWorker());
     const file = new File(['x'], 'conversa.txt');
-    Object.defineProperty(file, 'arrayBuffer', {
-      value: () => Promise.reject(new DOMException('arquivo sumiu', 'NotReadableError')),
-    });
+    // O leitor lê o arquivo em blocos (`slice(...).arrayBuffer()`): todo bloco falha.
+    const unreadable = () => Promise.reject(new DOMException('arquivo sumiu', 'NotReadableError'));
+    Object.defineProperty(file, 'arrayBuffer', { value: unreadable });
+    Object.defineProperty(file, 'slice', { value: () => ({ arrayBuffer: unreadable }) });
     fireEvent.change(input(), { target: { files: [file] } });
     await waitFor(() => expect(alert()).toHaveTextContent(PROCESS_ERROR_MESSAGES.file_unreadable));
   });
