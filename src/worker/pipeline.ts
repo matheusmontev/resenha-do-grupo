@@ -110,7 +110,11 @@ export async function processExport(file: WorkerFile, options: PipelineOptions =
   report('reading', 0);
   let exported: Awaited<ReturnType<typeof readExport>>;
   try {
-    exported = await readExport(file, { maxFileBytes: options.maxFileBytes ?? MAX_FILE_BYTES });
+    exported = await readExport(file, {
+      maxFileBytes: options.maxFileBytes ?? MAX_FILE_BYTES,
+      // Os bytes são quase todo o tempo da leitura (o resto é achar o .txt no zip e decodificar).
+      onReadProgress: (fraction) => report('reading', fraction * 0.9),
+    });
   } catch (error) {
     if (!(error instanceof ParseError) && isFileReadError(error)) throw new FileReadFailure({ cause: error });
     throw error;

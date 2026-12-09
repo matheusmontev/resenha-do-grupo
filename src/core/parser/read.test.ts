@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ParseError } from './errors.ts';
 import type { ParseErrorCode } from './errors.ts';
 import { parseChat } from './parse.ts';
-import { crc32, decodeText, readExport } from './read.ts';
+import { READ_CHUNK_BYTES, crc32, decodeText, readAllBytes, readExport } from './read.ts';
 import type { ExportFile } from './read.ts';
 
 const CHAT = '01/01/2026 10:00 - Ana: oi\n01/01/2026 10:01 - Bia: olá\n';
@@ -304,14 +304,22 @@ describe('ciclo 3 · item 6: escolha do .txt pela contagem de cabeçalhos de men
 });
 
 describe('ciclo 3 · item 7: limite de texto conferido antes de ler o arquivo', () => {
+  /** `readAll()`: algum pedaço além da assinatura (4 primeiros bytes) foi pedido. */
   function spyBlob(text: string, name: string): { file: ExportFile; readAll: () => boolean } {
     let read = false;
     const blob = named([text], name);
-    const original = blob.arrayBuffer.bind(blob);
+    const original = blob.slice.bind(blob);
+    const originalAll = blob.arrayBuffer.bind(blob);
+    Object.defineProperty(blob, 'slice', {
+      value: (start?: number, end?: number) => {
+        if ((end ?? blob.size) > 4) read = true;
+        return original(start, end);
+      },
+    });
     Object.defineProperty(blob, 'arrayBuffer', {
       value: () => {
         read = true;
-        return original();
+        return originalAll();
       },
     });
     return { file: blob, readAll: () => read };
@@ -406,5 +414,49 @@ describe('QA final (T10): mensagem longa não esconde o segundo autor na escolha
     const { text } = await readExport(file);
     expect(text).toBe(chat);
     expect(parseChat(text).participants).toEqual(['Ana', 'Bia']);
+  });
+});
+
+describe('readAllBytes: leitura em blocos com progresso', () => {
+  it('lê tudo, avisa a fração a cada bloco e termina em 1', async () => {
+    const size = READ_CHUNK_BYTES * 2 + 123;
+    const bytes = new Uint8Array(size).map((_, i) => i % 251);
+    const fractions: number[] = [];
+    const out = await readAllBytes(new Blob([bytes]), (f) => fractions.push(f));
+    expect(out).toEqual(bytes);
+    expect(fractions).toHaveLength(3);
+    expect(fractions[0]).toBeCloseTo(READ_CHUNK_BYTES / size);
+    expect(fractions.at(-1)).toBe(1);
+    expect([...fractions].sort((x, y) => x - y)).toEqual(fractions);
+  });
+
+  it('arquivo vazio: devolve vazio sem progresso', async () => {
+    const fractions: number[] = [];
+    expect(await readAllBytes(new Blob([]), (f) => fractions.push(f))).toHaveLength(0);
+    expect(fractions).toEqual([]);
+  });
+
+  it('erro do navegador ao ler um bloco passa adiante sem mudança', async () => {
+    const blob = new Blob(['abc']);
+    const failure = Object.assign(new Error('sem permissão'), { name: 'NotReadableError' });
+    Object.defineProperty(blob, 'slice', {
+      value: () => ({ arrayBuffer: () => Promise.reject(failure) }),
+    });
+    await expect(readAllBytes(blob)).rejects.toBe(failure);
+  });
+
+  it('arquivo que encolhe no meio da leitura → NotReadableError', async () => {
+    const blob = new Blob(['abcdef']);
+    Object.defineProperty(blob, 'slice', {
+      value: () => new Blob([]),
+    });
+    await expect(readAllBytes(blob)).rejects.toMatchObject({ name: 'NotReadableError' });
+  });
+
+  it('readExport repassa o progresso da leitura (zip)', async () => {
+    const file = await zipBlob({ 'Conversa do WhatsApp com Ana.txt': CHAT }, 'c.zip');
+    const fractions: number[] = [];
+    await readExport(file, { onReadProgress: (f) => fractions.push(f) });
+    expect(fractions.at(-1)).toBe(1);
   });
 });

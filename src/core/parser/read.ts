@@ -37,6 +37,19 @@ export interface ReadLimits {
   maxTextBytes?: number;
 }
 
+/** Opções de `readExport`: os limites e o progresso da leitura dos bytes. */
+export interface ReadOptions extends ReadLimits {
+  /**
+   * Recebe a fração (0 a 1) dos bytes do arquivo já lidos, a cada bloco. No celular, um arquivo escolhido
+   * do Google Drive chega aos poucos; o progresso mostra que a leitura está andando (e mantém vivo o
+   * watchdog da UI, que desiste depois de um tempo sem mensagem do worker).
+   */
+  onReadProgress?: (fraction: number) => void;
+}
+
+/** Tamanho de cada bloco lido do arquivo. */
+export const READ_CHUNK_BYTES = 4 * 1024 * 1024;
+
 export const DEFAULT_MAX_FILE_BYTES = 1024 * 1024 * 1024;
 export const DEFAULT_MAX_TEXT_BYTES = 200 * 1024 * 1024;
 
@@ -285,14 +298,39 @@ async function readZip(bytes: Uint8Array, maxTextBytes: number): Promise<ZipText
   return { ...chosen.decoded, entryName: chosen.entry.name };
 }
 
+/** O arquivo mudou de tamanho no meio da leitura: tratado como arquivo local ilegível (`NotReadableError`). */
+function sizeChanged(): Error {
+  const error = new Error('o arquivo mudou de tamanho durante a leitura');
+  error.name = 'NotReadableError';
+  return error;
+}
+
+/**
+ * Lê todos os bytes do arquivo em blocos de `READ_CHUNK_BYTES`, avisando o progresso a cada bloco.
+ * Erros do navegador ao ler o arquivo (`NotReadableError` etc.) passam adiante sem mudança.
+ */
+export async function readAllBytes(file: Blob, onProgress?: (fraction: number) => void): Promise<Uint8Array> {
+  const size = file.size;
+  const out = new Uint8Array(size);
+  let offset = 0;
+  while (offset < size) {
+    const chunk = new Uint8Array(await file.slice(offset, offset + READ_CHUNK_BYTES).arrayBuffer());
+    if (chunk.length === 0 || offset + chunk.length > size) throw sizeChanged();
+    out.set(chunk, offset);
+    offset += chunk.length;
+    onProgress?.(offset / size);
+  }
+  return out;
+}
+
 /**
  * Lê o arquivo exportado (`.txt` ou `.zip`). O zip é reconhecido pela assinatura; um arquivo com nome
  * `.zip` sem a assinatura é tratado como zip corrompido.
  * Lança `ParseError` (`empty`, `too_large`, `invalid_zip`, `zip_without_txt`) com mensagem em pt-BR.
  */
-export async function readExport(file: ExportFile, limits: ReadLimits = {}): Promise<ExportText> {
-  const maxFileBytes = limits.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
-  const maxTextBytes = limits.maxTextBytes ?? DEFAULT_MAX_TEXT_BYTES;
+export async function readExport(file: ExportFile, options: ReadOptions = {}): Promise<ExportText> {
+  const maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
+  const maxTextBytes = options.maxTextBytes ?? DEFAULT_MAX_TEXT_BYTES;
   let sourceName = file.name ?? '';
   if (file.size === 0) throw new ParseError('empty');
   if (file.size > maxFileBytes) throw new ParseError('too_large');
@@ -302,7 +340,7 @@ export async function readExport(file: ExportFile, limits: ReadLimits = {}): Pro
   let decoded: DecodedText;
   if (isZip(signature)) {
     // No zip, o tamanho descompactado é conferido (declarado e em fluxo) antes de descompactar.
-    const zipped = await readZip(new Uint8Array(await file.arrayBuffer()), maxTextBytes);
+    const zipped = await readZip(await readAllBytes(file, options.onReadProgress), maxTextBytes);
     decoded = zipped;
     if (
       titleFromFileName(sourceName) === undefined &&
@@ -314,7 +352,7 @@ export async function readExport(file: ExportFile, limits: ReadLimits = {}): Pro
     throw new ParseError('invalid_zip');
   } else {
     if (file.size > maxTextBytes) throw new ParseError('too_large');
-    decoded = decodeText(new Uint8Array(await file.arrayBuffer()));
+    decoded = decodeText(await readAllBytes(file, options.onReadProgress));
   }
   if (isBlank(decoded.text)) throw new ParseError('empty');
   const warnings = decoded.encoding === 'windows-1252' ? [LATIN1_WARNING] : [];
