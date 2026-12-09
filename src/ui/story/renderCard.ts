@@ -2,6 +2,7 @@
  * Gera o PNG de um card e entrega para a pessoa (Web Share API com arquivo ou download).
  * Tudo acontece no aparelho: nenhum dado sai por rede.
  */
+import { buildPdf, type PdfImagePage } from '../../core/share/pdf.ts';
 import {
   CARD_FONT_FAMILY,
   CARD_HEIGHT,
@@ -22,12 +23,12 @@ async function waitForFonts(doc: Document): Promise<void> {
   }
 }
 
-/** Desenha o card num canvas 1080 × 1920 e devolve o PNG. */
-export async function renderCardPng(
+/** Desenha o card num canvas 1080 × 1920 (fontes prontas). */
+async function drawCardCanvas(
   card: StoryCard,
-  position?: { index: number; total: number },
-  doc: Document = document,
-): Promise<Blob> {
+  position: { index: number; total: number } | undefined,
+  doc: Document,
+): Promise<HTMLCanvasElement> {
   await waitForFonts(doc);
   const canvas = doc.createElement('canvas');
   canvas.width = CARD_WIDTH;
@@ -35,12 +36,53 @@ export async function renderCardPng(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Este navegador não conseguiu desenhar o card.');
   drawCard(ctx, card, position);
+  return canvas;
+}
+
+/** Converte o canvas num Blob do tipo pedido. */
+function canvasToBlob(canvas: HTMLCanvasElement, type: 'image/png' | 'image/jpeg'): Promise<Blob> {
   return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob) resolve(blob);
-      else reject(new Error('Este navegador não conseguiu gerar a imagem do card.'));
-    }, 'image/png');
+    canvas.toBlob(
+      (blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error('Este navegador não conseguiu gerar a imagem do card.'));
+      },
+      type,
+      0.92,
+    );
   });
+}
+
+/** Desenha o card num canvas 1080 × 1920 e devolve o PNG. */
+export async function renderCardPng(
+  card: StoryCard,
+  position?: { index: number; total: number },
+  doc: Document = document,
+): Promise<Blob> {
+  return canvasToBlob(await drawCardCanvas(card, position, doc), 'image/png');
+}
+
+/** Desenha o mesmo card em JPEG (o PDF guarda JPEG sem recompressão). */
+async function renderCardJpeg(
+  card: StoryCard,
+  position: { index: number; total: number },
+  doc: Document,
+): Promise<Uint8Array> {
+  const blob = await canvasToBlob(await drawCardCanvas(card, position, doc), 'image/jpeg');
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+/**
+ * Um PDF com uma página por card (cada página é o card 9:16 inteiro). Tudo no aparelho; nada sai por rede.
+ * Lança erro se algum card não puder ser desenhado (o PDF não sai pela metade).
+ */
+export async function renderCardsPdf(cards: readonly StoryCard[], doc: Document = document): Promise<Blob> {
+  const pages: PdfImagePage[] = [];
+  for (const [index, card] of cards.entries()) {
+    const jpeg = await renderCardJpeg(card, { index, total: cards.length }, doc);
+    pages.push({ jpeg, width: CARD_WIDTH, height: CARD_HEIGHT });
+  }
+  return new Blob([buildPdf(pages)], { type: 'application/pdf' });
 }
 
 /**

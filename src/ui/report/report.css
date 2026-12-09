@@ -922,3 +922,20 @@
 .duel-bar-empty {
   border-style: dashed;
 }
+
+/* PDF dos insights (botões de download dos troféus) */
+.insight-pdf-all {
+  margin-bottom: var(--space-4);
+}
+
+.insight-pdf {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
+.insight-pdf-error {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
