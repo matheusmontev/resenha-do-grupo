@@ -81,6 +81,11 @@ export default function App({ createWorker }: AppProps = {}) {
   // Versão nova do site: só recarrega sozinha quando a aba não tem resenha em memória nem leitura em andamento.
   const busy = processor.state.status === 'processing' || report !== null;
   useEffect(() => setUpdateBusy(busy), [busy]);
+  // Pela mesma razão, no celular "puxar para atualizar" não pode apagar a resenha (ver `theme.css`).
+  useEffect(() => {
+    document.documentElement.classList.toggle('keeps-memory', busy);
+    return () => document.documentElement.classList.remove('keeps-memory');
+  }, [busy]);
   const render =
     matchRoute(routes({ processor, report, warnings, hash }), pathname) ?? (() => <NotFoundPage />);
   // `key` = caminho: trocar de página (até entre /exemplo e /exemplo/dupla) recomeça o estado da página

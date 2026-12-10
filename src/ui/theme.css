@@ -163,6 +163,12 @@ html {
   }
 }
 
+/* Há resenha na memória (ou sendo lida): recarregar sem querer perderia tudo. */
+html.keeps-memory,
+html.keeps-memory body {
+  overscroll-behavior-y: contain;
+}
+
 body {
   min-height: 100dvh;
   background: var(--color-bg);
@@ -231,6 +237,12 @@ button,
 summary {
   user-select: none;
   -webkit-user-select: none;
+}
+
+/* Links com cara de botão não abrem o menu de "copiar link" no toque longo. */
+.btn,
+.site-nav a {
+  -webkit-touch-callout: none;
 }
 
 /* Some da tela, mas continua para leitores de tela. */

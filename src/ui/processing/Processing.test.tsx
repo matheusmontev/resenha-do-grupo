@@ -205,6 +205,16 @@ describe('progresso, cancelamento e mensagens antigas', () => {
     expect(worker.terminated).toBe(true);
   });
 
+  it('trava o "puxar para atualizar" só enquanto há leitura em andamento', () => {
+    renderApp('/estudio', () => new ManualWorker());
+    const locked = () => document.documentElement.classList.contains('keeps-memory');
+    expect(locked()).toBe(false);
+    choose(['x'], 'conversa.txt');
+    expect(locked()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(locked()).toBe(false);
+  });
+
   it('cancelar encerra o worker e volta ao início; respostas atrasadas são ignoradas', () => {
     renderApp('/estudio', () => new ManualWorker());
     choose(['x'], 'conversa.txt');
