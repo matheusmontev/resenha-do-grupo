@@ -14,15 +14,18 @@
   --color-green: #22c55e;
   --color-cyan: #06b6d4;
 
-  /* Paleta categórica para gráficos e pessoas (ordem estável) */
+  /*
+   * Paleta categórica para gráficos e pessoas (ordem estável). Validada para daltonismo entre vizinhos e
+   * contraste ≥ 3:1 sobre a superfície; o nome da pessoa sempre aparece junto (a cor nunca é a única pista).
+   */
   --chart-1: #7c3aed;
-  --chart-2: #f97316;
-  --chart-3: #06b6d4;
-  --chart-4: #ec4899;
-  --chart-5: #22c55e;
-  --chart-6: #eab308;
-  --chart-7: #3b82f6;
-  --chart-8: #ef4444;
+  --chart-2: #ea580c;
+  --chart-3: #0891b2;
+  --chart-4: #16a34a;
+  --chart-5: #db2777;
+  --chart-6: #b58105;
+  --chart-7: #2563eb;
+  --chart-8: #dc2626;
 
   /* Superfícies e texto (tema claro) */
   --color-bg: #fff7ed;
@@ -116,6 +119,9 @@
     --heat-empty: #31225c;
     --color-danger: #fca5a5;
     --color-danger-bg: #450a0a;
+    --chart-1: #8b5cf6;
+    --chart-7: #3b82f6;
+    --chart-8: #ef4444;
   }
 }
 

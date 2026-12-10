@@ -44,6 +44,13 @@
   }
 }
 
+/* Mostra qual coluna a dica (`<title>`) está descrevendo. */
+@media (hover: hover) and (pointer: fine) {
+  .chart-bar:hover {
+    filter: brightness(1.25);
+  }
+}
+
 @keyframes bar-rise {
   from {
     transform: scaleY(0);
