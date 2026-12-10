@@ -1,13 +1,18 @@
 .studio {
   display: grid;
-  gap: var(--space-8);
+  gap: clamp(var(--space-6), 4vw, var(--space-8));
   max-width: 44rem;
   margin: 0 auto;
 }
 
+.studio-pick {
+  display: grid;
+  gap: var(--space-2);
+}
+
 .studio-intro h1 {
   margin: 0 0 var(--space-3);
-  font-size: var(--text-hero);
+  font-size: var(--text-3xl);
   font-weight: var(--weight-black);
   letter-spacing: -0.04em;
   color: var(--color-heading);
@@ -71,16 +76,31 @@
   line-height: 1;
 }
 
-.dropzone-title {
-  font-size: var(--text-xl);
-  font-weight: var(--weight-black);
-  line-height: 1.2;
+.dropzone-drag {
+  display: none;
+  font-weight: var(--weight-bold);
+}
+
+/* Arrastar só faz sentido com mouse; no celular a ação é tocar em "Escolher conversa". */
+@media (hover: hover) and (pointer: fine) {
+  .dropzone-drag {
+    display: block;
+  }
+}
+
+.dropzone-guide-link {
+  justify-self: center;
+  font-size: var(--text-sm);
+  min-height: 2.75rem;
+  padding-inline: var(--space-2);
 }
 
 .dropzone-action {
   display: inline-block;
   margin-top: var(--space-1);
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-6);
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
   border: var(--edge-width) solid var(--color-edge);
   border-radius: var(--radius-full);
   background: var(--color-primary);
@@ -226,7 +246,12 @@
   cursor: pointer;
 }
 
-.guide-tab[aria-selected='true'] {
+.guide-question {
+  margin: 0 0 var(--space-2);
+  font-weight: var(--weight-bold);
+}
+
+.guide-tab[aria-pressed='true'] {
   background: var(--color-primary);
   color: var(--color-on-primary);
 }

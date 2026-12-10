@@ -44,7 +44,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             Exemplo
           </Link>
           <Link to="/estudio" className="nav-cta" aria-current={pathname === '/estudio' ? 'page' : undefined}>
-            Estúdio
+            Criar resenha
           </Link>
         </nav>
       </header>

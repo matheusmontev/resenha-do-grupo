@@ -46,6 +46,26 @@
   text-decoration: none;
 }
 
+/* Celular: o cabeçalho cabe numa linha só; a marca fica no logo (o nome continua para leitores de tela). */
+@media (max-width: 30rem) {
+  .site-header {
+    padding-block-end: var(--space-2);
+  }
+
+  .brand-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .site-nav a {
+    padding-inline: var(--space-3);
+  }
+}
+
 .brand-logo {
   display: block;
   width: 2.25rem;
@@ -55,6 +75,7 @@
 
 .site-nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }

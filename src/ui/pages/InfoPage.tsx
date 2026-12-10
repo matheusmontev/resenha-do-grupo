@@ -26,7 +26,7 @@ export function InfoPage({ title, lead, updated, children }: InfoPageProps) {
       <div className="info-body">{children}</div>
       <nav className="info-nav" aria-label="Outras páginas">
         <Link to="/estudio" className="btn btn-primary">
-          Montar minha resenha
+          Criar minha resenha
         </Link>
         <Link to="/" className="btn btn-quiet">
           Voltar para o início

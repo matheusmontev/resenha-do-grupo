@@ -14,7 +14,7 @@ const h1 = () => screen.getByRole('heading', { level: 1 });
 const input = () => screen.getByLabelText('Escolher o arquivo da conversa');
 const progressbar = () => screen.getByRole('progressbar', { name: 'Progresso da leitura' });
 const alert = () => screen.getByRole('alert');
-const zone = () => screen.getByText('Solte aqui o arquivo da conversa').closest('label') as HTMLElement;
+const zone = () => screen.getByText('Escolher conversa').closest('label') as HTMLElement;
 
 function renderApp(path: string) {
   window.history.replaceState(null, '', path);

@@ -20,7 +20,7 @@ export interface StudioPageProps {
  * Um relatório anterior continua disponível (link) se o novo processamento falhar.
  */
 export function StudioPage({ processor, report }: StudioPageProps) {
-  useDocumentTitle('Estúdio');
+  useDocumentTitle('Criar resenha');
   const { state, start, cancel, reset } = processor;
   const failed = state.status === 'error';
 

@@ -87,7 +87,7 @@ describe('páginas institucionais', () => {
   it('as páginas antigas continuam no ar e o cabeçalho usa o logo', () => {
     for (const [path, text] of [
       ['/exemplo', 'Churrasco de Domingo'],
-      ['/estudio', 'Estúdio'],
+      ['/estudio', 'Criar resenha'],
     ] as const) {
       const { unmount } = renderAt(path);
       expect(h1()).toHaveTextContent(text);

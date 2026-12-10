@@ -5,7 +5,7 @@ import { checkFile } from './validateFile.ts';
 
 const handlers = () => ({ onFile: vi.fn(), onCancel: vi.fn(), onRetry: vi.fn() });
 const fileInput = () => screen.getByLabelText('Escolher o arquivo da conversa');
-const zone = () => screen.getByText(/Solte aqui o arquivo da conversa|Pode soltar!/).closest('label')!;
+const zone = () => screen.getByText(/Escolher conversa|Pode soltar!/).closest('label')!;
 
 describe('ciclo 2: foco volta ao seletor (item 5)', () => {
   it.each(['processing', 'error'] as const)(

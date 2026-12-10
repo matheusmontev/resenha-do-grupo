@@ -62,7 +62,7 @@ describe('Estúdio → worker (pipeline real) → /relatorio', () => {
       expect(screen.getAllByText(person.name, { exact: false }).length).toBeGreaterThan(0);
     }
     expect(document.title).toBe('Sua resenha · Resenha do Grupo');
-    expect(screen.getByRole('link', { name: 'Montar outra resenha' })).toHaveAttribute('href', '/estudio');
+    expect(screen.getByRole('link', { name: 'Criar outra resenha' })).toHaveAttribute('href', '/estudio');
     expect(network.calls).toEqual([]);
   });
 
@@ -339,9 +339,9 @@ describe('/relatorio sem relatório em memória', () => {
     expect(h1()).toHaveTextContent('Nenhuma resenha aberta');
     expect(document.title).toBe('Nenhuma resenha aberta · Resenha do Grupo');
     const main = screen.getByRole('main');
-    fireEvent.click(within(main).getByRole('link', { name: 'Ir para o Estúdio' }));
+    fireEvent.click(within(main).getByRole('link', { name: 'Criar resenha' }));
     expect(window.location.pathname).toBe('/estudio');
-    expect(h1()).toHaveTextContent('Estúdio');
+    expect(h1()).toHaveTextContent('Criar resenha');
   });
 
   it('o relatório não vai para o localStorage nem para o sessionStorage', async () => {
