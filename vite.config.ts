@@ -61,7 +61,7 @@ export default defineConfig({
       manifest,
       injectManifest: {
         // Precache do app shell; a imagem OG só serve a quem compartilha o link (não vai para o aparelho).
-        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,woff2}'],
         globIgnores: ['og-image.png', '404.html'],
       },
       devOptions: { enabled: false },

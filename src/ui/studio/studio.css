@@ -266,12 +266,14 @@
   place-items: center;
   padding: var(--space-4);
   background: rgb(28 25 23 / 0.55);
+  overscroll-behavior: contain;
 }
 
 .large-file-dialog {
   width: min(100%, 28rem);
   max-height: calc(100dvh - 2 * var(--space-4));
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-6);
   border: 3px solid var(--color-edge);
   border-radius: var(--radius-md);

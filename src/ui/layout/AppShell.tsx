@@ -35,7 +35,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       <header className="site-header">
         <Link to="/" className="brand" aria-label="Resenha do Grupo, página inicial">
           <img className="brand-logo" src="/favicon.svg" alt="" width="36" height="36" />
-          <span className="brand-name">Resenha do Grupo</span>
+          <span className="brand-name" translate="no">
+            Resenha do Grupo
+          </span>
         </Link>
         <nav aria-label="Principal" className="site-nav">
           <Link to="/exemplo" aria-current={pathname.startsWith('/exemplo') ? 'page' : undefined}>

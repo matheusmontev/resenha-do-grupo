@@ -37,7 +37,9 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: 2.75rem;
   color: var(--color-text);
+  font-family: var(--font-display);
   font-weight: var(--weight-black);
   font-size: var(--text-lg);
   letter-spacing: -0.02em;
@@ -66,6 +68,21 @@
   color: var(--color-text);
   font-weight: var(--weight-bold);
   text-decoration: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .site-nav a:not(.nav-cta):hover {
+    background: var(--color-surface-alt);
+  }
+
+  .site-nav .nav-cta:hover {
+    transform: translate(-1px, -1px);
+    box-shadow: 4px 4px 0 var(--color-shadow-hard);
+  }
+
+  .site-footer-nav a:hover {
+    text-decoration-thickness: 3px;
+  }
 }
 
 .site-nav a[aria-current='page'] {

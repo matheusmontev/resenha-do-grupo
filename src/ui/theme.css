@@ -1,7 +1,7 @@
 /*
  * Tokens de design da Resenha do Grupo.
  * Visual colorido e vibrante, tipografia grande. Sem fontes externas (nenhuma requisição a CDN):
- * usamos pilhas de fontes do sistema.
+ * o texto usa fontes do sistema e os títulos, a fonte de `fonts.css`.
  */
 :root {
   /* Cores de marca */
@@ -38,7 +38,7 @@
   --font-sans:
     system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif,
     'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
-  --font-display: var(--font-sans);
+  --font-display: 'Bricolage Grotesque Variable', var(--font-sans);
   --font-mono: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;
@@ -182,10 +182,23 @@ h4 {
   text-wrap: balance;
 }
 
+/* Números grandes e nomes em destaque falam com a mesma voz dos títulos. */
+.cover-big,
+.cover-fact dd,
+.big-stat-value,
+.hero-sticker strong,
+.podium-name,
+.not-found-code,
+.story-title,
+.story-big-value {
+  font-family: var(--font-display);
+}
+
 p,
 li,
 dd {
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 a {
