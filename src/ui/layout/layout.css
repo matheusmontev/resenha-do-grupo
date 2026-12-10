@@ -37,11 +37,33 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: 2.75rem;
   color: var(--color-text);
+  font-family: var(--font-display);
   font-weight: var(--weight-black);
   font-size: var(--text-lg);
   letter-spacing: -0.02em;
   text-decoration: none;
+}
+
+/* Celular: o cabeçalho cabe numa linha só; a marca fica no logo (o nome continua para leitores de tela). */
+@media (max-width: 30rem) {
+  .site-header {
+    padding-block-end: var(--space-2);
+  }
+
+  .brand-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .site-nav a {
+    padding-inline: var(--space-3);
+  }
 }
 
 .brand-logo {
@@ -53,6 +75,7 @@
 
 .site-nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
@@ -66,6 +89,21 @@
   color: var(--color-text);
   font-weight: var(--weight-bold);
   text-decoration: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .site-nav a:not(.nav-cta):hover {
+    background: var(--color-surface-alt);
+  }
+
+  .site-nav .nav-cta:hover {
+    transform: translate(-1px, -1px);
+    box-shadow: 4px 4px 0 var(--color-shadow-hard);
+  }
+
+  .site-footer-nav a:hover {
+    text-decoration-thickness: 3px;
+  }
 }
 
 .site-nav a[aria-current='page'] {

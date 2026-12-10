@@ -41,7 +41,7 @@ describe('roteador e App: casos extras (testador)', () => {
     expect(window.location.pathname).toBe('/exemplo');
     expect(h1()).toHaveTextContent('Churrasco de Domingo');
     await goBack();
-    expect(h1()).toHaveTextContent('Resenha do Grupo');
+    expect(h1()).toHaveTextContent('Sua conversa do WhatsApp vira retrospectiva');
   });
 
   it('navigate com replace não empilha no histórico', () => {
@@ -49,7 +49,7 @@ describe('roteador e App: casos extras (testador)', () => {
     const before = window.history.length;
     act(() => navigate('/estudio', { replace: true }));
     expect(window.history.length).toBe(before);
-    expect(h1()).toHaveTextContent('Estúdio');
+    expect(h1()).toHaveTextContent('Criar resenha');
   });
 
   it.each([
@@ -71,22 +71,22 @@ describe('roteador e App: casos extras (testador)', () => {
     },
   );
 
-  it('o 404 leva ao Estúdio', () => {
+  it('o 404 leva a Criar resenha', () => {
     renderAt('/nada');
-    fireEvent.click(within(screen.getByRole('main')).getByRole('link', { name: /Estúdio/ }));
+    fireEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Criar resenha' }));
     expect(window.location.pathname).toBe('/estudio');
-    expect(h1()).toHaveTextContent('Estúdio');
+    expect(h1()).toHaveTextContent('Criar resenha');
   });
 
   it('trocar só o # não remonta a página nem perde o estado', () => {
     renderAt('/estudio');
-    fireEvent.click(screen.getByRole('tab', { name: 'Android' }));
-    expect(screen.getByRole('tab', { name: 'Android' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Android' }));
+    expect(screen.getByRole('button', { name: 'Android' })).toHaveAttribute('aria-pressed', 'true');
     act(() => {
       window.history.replaceState(null, '', '/estudio#abc');
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
-    expect(screen.getByRole('tab', { name: 'Android' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('button', { name: 'Android' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('"Pular para o conteúdo" foca o <main> sem mexer no #', () => {
@@ -100,12 +100,12 @@ describe('roteador e App: casos extras (testador)', () => {
     renderAt('/exemplo/dupla');
     const nav = screen.getByRole('navigation', { name: 'Principal' });
     expect(within(nav).getByRole('link', { name: 'Exemplo' })).toHaveAttribute('aria-current', 'page');
-    expect(within(nav).getByRole('link', { name: 'Estúdio' })).not.toHaveAttribute('aria-current');
+    expect(within(nav).getByRole('link', { name: 'Criar resenha' })).not.toHaveAttribute('aria-current');
   });
 
   it('a marca do cabeçalho volta para o início e o título da aba muda', () => {
     renderAt('/estudio');
-    expect(document.title).toBe('Estúdio · Resenha do Grupo');
+    expect(document.title).toBe('Criar resenha · Resenha do Grupo');
     fireEvent.click(screen.getByRole('link', { name: 'Resenha do Grupo, página inicial' }));
     expect(window.location.pathname).toBe('/');
     expect(document.title).toBe('Resenha do Grupo');

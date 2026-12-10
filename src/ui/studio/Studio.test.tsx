@@ -46,7 +46,7 @@ describe('Studio: idle', () => {
     expect(input).toHaveAttribute('accept', expect.stringContaining('.zip'));
     input.focus();
     expect(input).toHaveFocus();
-    expect(screen.getByText('Solte aqui o arquivo da conversa')).toBeInTheDocument();
+    expect(screen.getByText('Escolher conversa')).toBeInTheDocument();
   });
 
   it.each(['conversa.txt', 'WhatsApp Chat - Churrasco.zip'])('aceita %s pelo seletor', (name) => {
@@ -76,7 +76,7 @@ describe('Studio: idle', () => {
 
   it('aceita arquivo solto (arrastar e soltar) e recusa mais de um', () => {
     const { onFile } = renderStudio();
-    const zone = screen.getByText('Solte aqui o arquivo da conversa').closest('label')!;
+    const zone = screen.getByText('Escolher conversa').closest('label')!;
     fireEvent.dragOver(zone, { dataTransfer: { files: [], dropEffect: 'none' } });
     expect(zone).toHaveAttribute('data-dragging');
     expect(screen.getByText('Pode soltar!')).toBeInTheDocument();
@@ -133,21 +133,31 @@ describe('Studio: erro', () => {
 });
 
 describe('Guia de exportação', () => {
-  it('troca entre iPhone e Android por clique e pelas setas', () => {
+  it('a pessoa escolhe o celular antes de ver os passos, e pode trocar', () => {
     renderStudio();
-    const iphone = screen.getByRole('tab', { name: 'iPhone' });
-    const android = screen.getByRole('tab', { name: 'Android' });
-    expect(iphone).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('Salvar em Arquivos');
+    const iphone = screen.getByRole('button', { name: 'iPhone' });
+    const android = screen.getByRole('button', { name: 'Android' });
+    expect(iphone).toHaveAttribute('aria-pressed', 'false');
+    expect(android).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByRole('region', { name: /Passo a passo/ })).not.toBeInTheDocument();
+
+    fireEvent.click(iphone);
+    expect(iphone).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('region', { name: 'Passo a passo no iPhone' })).toHaveTextContent(
+      'Salvar em Arquivos',
+    );
 
     fireEvent.click(android);
-    expect(android).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('três pontinhos');
+    expect(android).toHaveAttribute('aria-pressed', 'true');
+    expect(iphone).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('region', { name: 'Passo a passo no Android' })).toHaveTextContent(
+      'três pontinhos',
+    );
+  });
 
-    fireEvent.keyDown(android, { key: 'ArrowRight' });
-    expect(iphone).toHaveAttribute('aria-selected', 'true');
-    expect(iphone).toHaveFocus();
-    fireEvent.keyDown(iphone, { key: 'End' });
-    expect(android).toHaveFocus();
+  it('"Veja como exportar", perto do seletor, leva o foco ao guia', () => {
+    renderStudio();
+    fireEvent.click(screen.getByRole('button', { name: 'Ainda não tem o arquivo? Veja como exportar' }));
+    expect(screen.getByRole('heading', { level: 2, name: 'Como exportar a conversa' })).toHaveFocus();
   });
 });

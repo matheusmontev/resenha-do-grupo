@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Report } from '../../core/types.ts';
 import { ErrorBoundary } from '../layout/ErrorBoundary.tsx';
 import { SECTION_TITLES, visibleSections, type SectionId } from './helpers.ts';
@@ -71,6 +71,39 @@ function SectionError({ id }: { id: SectionId }) {
 
 export interface ReportViewProps {
   report: Report;
+  /** Logo depois da capa, antes do sumário (ex.: o botão do modo story). */
+  afterCover?: ReactNode;
+}
+
+/**
+ * Seção que cruza a linha de leitura (a cerca de 1/3 da altura da tela), para o sumário marcar onde a
+ * pessoa está. Sem `IntersectionObserver` (navegador antigo, testes), nada fica marcado.
+ */
+function useCurrentSection(ids: readonly SectionId[]): SectionId | null {
+  const [current, setCurrent] = useState<SectionId | null>(null);
+  const key = ids.join(' ');
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const visible = new Set<SectionId>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const id = (entry.target as HTMLElement).dataset.section as SectionId;
+          if (entry.isIntersecting) visible.add(id);
+          else visible.delete(id);
+        }
+        // A primeira, na ordem do relatório, entre as que cruzam a faixa.
+        setCurrent((key.split(' ').find((id) => visible.has(id as SectionId)) as SectionId | null) ?? null);
+      },
+      { rootMargin: '-35% 0px -64% 0px' },
+    );
+    for (const id of key.split(' ')) {
+      const el = document.querySelector(`[data-section="${id}"]`);
+      if (el) observer.observe(el);
+    }
+    return () => observer.disconnect();
+  }, [key]);
+  return current;
 }
 
 /**
@@ -78,19 +111,40 @@ export interface ReportViewProps {
  * do link compartilhável (Tarefa 8) ou dos mocks (`/exemplo`).
  * Grupo (`isGroup`) mostra pódio e interação; conversa a dois mostra "frente a frente".
  */
-export function ReportView({ report }: ReportViewProps) {
+export function ReportView({ report, afterCover }: ReportViewProps) {
   const ids = visibleSections(report).filter((id) => id !== 'capa');
   const rk = reportKey(report);
+  const current = useCurrentSection(ids);
+  const tocRef = useRef<HTMLUListElement>(null);
+
+  // Mantém o botão da seção atual à vista na faixa do sumário (que rola na horizontal no celular).
+  useEffect(() => {
+    const list = tocRef.current;
+    const chip = current && list?.querySelector<HTMLElement>(`[data-toc="${current}"]`);
+    if (!list || !chip) return;
+    const left = chip.offsetLeft - list.offsetLeft;
+    if (left < list.scrollLeft || left + chip.offsetWidth > list.scrollLeft + list.clientWidth) {
+      list.scrollTo?.({ left: Math.max(0, left - 16) });
+    }
+  }, [current]);
+
   return (
     <article className="report" data-kind={report.stats.isGroup ? 'grupo' : 'dupla'}>
       <ErrorBoundary key={`${rk}-capa`} fallback={<SectionError id="capa" />}>
         <CoverSection report={report} />
       </ErrorBoundary>
+      {afterCover}
       <nav className="report-toc" aria-label="Seções do relatório">
-        <ul>
+        <ul ref={tocRef}>
           {ids.map((id) => (
             <li key={id}>
-              <button type="button" className="chip chip-button" onClick={() => goToSection(id)}>
+              <button
+                type="button"
+                className="chip chip-button"
+                data-toc={id}
+                aria-current={current === id ? 'true' : undefined}
+                onClick={() => goToSection(id)}
+              >
                 {SECTION_TITLES[id]}
               </button>
             </li>

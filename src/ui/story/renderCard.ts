@@ -4,6 +4,7 @@
  */
 import { buildPdf, type PdfImagePage } from '../../core/share/pdf.ts';
 import {
+  CARD_DISPLAY_FONT_FAMILY,
   CARD_FONT_FAMILY,
   CARD_HEIGHT,
   CARD_WIDTH,
@@ -16,7 +17,10 @@ async function waitForFonts(doc: Document): Promise<void> {
   const fonts = doc.fonts as FontFaceSet | undefined;
   if (!fonts) return;
   try {
-    await Promise.all([400, 700, 900].map((w) => fonts.load(`${w} 48px ${CARD_FONT_FAMILY}`)));
+    const families = [CARD_FONT_FAMILY, CARD_DISPLAY_FONT_FAMILY];
+    await Promise.all(
+      families.flatMap((family) => [400, 700, 900].map((w) => fonts.load(`${w} 48px ${family}`))),
+    );
     await fonts.ready;
   } catch {
     // Fonte que não carregou não impede o card: o canvas usa a próxima da pilha.

@@ -175,10 +175,8 @@ export function Dropzone({ onFile, disabled = false, inputRef }: DropzoneProps) 
         <span className="dropzone-icon" aria-hidden="true">
           📥
         </span>
-        <span className="dropzone-title">
-          {dragging ? 'Pode soltar!' : 'Solte aqui o arquivo da conversa'}
-        </span>
-        <span className="dropzone-action">ou toque para escolher</span>
+        <span className="dropzone-action">{dragging ? 'Pode soltar!' : 'Escolher conversa'}</span>
+        <span className="dropzone-drag">ou arraste o arquivo .txt ou .zip para cá</span>
         <span id={hintId} className="dropzone-hint">
           Aceita .txt ou .zip exportado do WhatsApp. Sem mídia fica bem mais leve.
         </span>

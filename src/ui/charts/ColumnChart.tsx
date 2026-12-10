@@ -79,22 +79,25 @@ export function ColumnChart({ data, ariaLabel, tableHeaders }: ColumnChartProps)
           ))}
         </div>
       </div>
-      <table className="sr-only">
-        <thead>
-          <tr>
-            <th scope="col">{tableHeaders[0]}</th>
-            <th scope="col">{tableHeaders[1]}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data.map((d, i) => (
-            <tr key={`${d.label}-${i}`}>
-              <th scope="row">{d.name}</th>
-              <td>{d.valueLabel}</td>
+      {/* Tabela ignora `width`/`overflow`: o invólucro é que some, senão ela alarga a página. */}
+      <div className="sr-only">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{tableHeaders[0]}</th>
+              <th scope="col">{tableHeaders[1]}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {data.map((d, i) => (
+              <tr key={`${d.label}-${i}`}>
+                <th scope="row">{d.name}</th>
+                <td>{d.valueLabel}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </figure>
   );
 }

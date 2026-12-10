@@ -64,7 +64,7 @@ export function SharedReportPage({ hash }: SharedReportPageProps) {
         <p role="alert">{current.error}</p>
         <div className="not-found-actions">
           <Link to="/estudio" className="btn btn-primary">
-            Montar uma resenha no Estúdio
+            Criar uma resenha
           </Link>
           <Link to="/exemplo" className="btn">
             Ver um exemplo
@@ -87,7 +87,7 @@ export function SharedReportPage({ hash }: SharedReportPageProps) {
         <h2 id="shared-cta-title">Quer a resenha da sua conversa?</h2>
         <p>Leva menos de um minuto, e o arquivo não sai do seu aparelho.</p>
         <Link to="/estudio" className="btn btn-primary btn-big">
-          Montar minha resenha
+          Criar minha resenha
         </Link>
       </section>
     </div>

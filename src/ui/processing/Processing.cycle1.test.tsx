@@ -327,7 +327,7 @@ describe('arquivo solto fora da área de envio (achado 8)', () => {
 
   it('soltar na área de envio continua começando o processamento', () => {
     renderApp('/estudio', () => new ManualWorker());
-    const zone = screen.getByText('Solte aqui o arquivo da conversa').closest('label');
+    const zone = screen.getByText('Escolher conversa').closest('label');
     expect(zone).not.toBeNull();
     fireEvent.drop(zone as HTMLElement, {
       dataTransfer: { types: ['Files'], files: [new File(['x'], 'solta.txt')] },

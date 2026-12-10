@@ -30,7 +30,7 @@ describe('Studio: casos extras (testador)', () => {
     expect(input).not.toHaveAttribute('aria-hidden');
     const onClick = vi.fn();
     input.addEventListener('click', onClick);
-    fireEvent.click(screen.getByText('Solte aqui o arquivo da conversa').closest('label')!);
+    fireEvent.click(screen.getByText('Escolher conversa').closest('label')!);
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
@@ -87,7 +87,7 @@ describe('Studio: casos extras (testador)', () => {
 
     it('também pede confirmação ao arrastar e soltar', () => {
       const { onFile } = renderStudio();
-      const zone = screen.getByText('Solte aqui o arquivo da conversa').closest('label')!;
+      const zone = screen.getByText('Escolher conversa').closest('label')!;
       fireEvent.drop(zone, { dataTransfer: { files: [big()] } });
       expect(onFile).not.toHaveBeenCalled();
       expect(screen.getByRole('alertdialog')).toBeInTheDocument();
@@ -136,7 +136,7 @@ describe('Studio: casos extras (testador)', () => {
 
   it('arquivo vazio pelo arrastar e soltar: recusa', () => {
     const { onFile } = renderStudio();
-    const zone = screen.getByText('Solte aqui o arquivo da conversa').closest('label')!;
+    const zone = screen.getByText('Escolher conversa').closest('label')!;
     fireEvent.drop(zone, { dataTransfer: { files: [makeFile('vazio.txt', 0)] } });
     expect(onFile).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent('está vazio');

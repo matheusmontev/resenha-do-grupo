@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { Report } from '../../../core/types.ts';
 import { formatDate, formatNumber, plural } from '../../format.ts';
 import { displayTitle, joinNames } from '../helpers.ts';
@@ -38,12 +39,18 @@ export function CoverSection({ report }: { report: Report }) {
         De {formatDate(range.start)} a {formatDate(range.end)}, {plural(range.days, 'dia', 'dias')} de papo.
       </p>
       <p className="cover-headline">
-        <span className="cover-big">{formatNumber(totals.messages)}</span>
+        {/* `--chars` encolhe o número quando ele é longo, para nunca quebrar no meio. */}
+        <span
+          className="cover-big"
+          style={{ '--chars': formatNumber(totals.messages).length } as CSSProperties}
+        >
+          {formatNumber(totals.messages)}
+        </span>
         <span className="cover-big-label">{totals.messages === 1 ? 'mensagem' : 'mensagens'}</span>
       </p>
       <dl className="cover-facts">
         {facts.map((f) => (
-          <div key={f.label} className="cover-fact">
+          <div key={f.label} className="cover-fact" style={{ '--chars': f.value.length } as CSSProperties}>
             <dt>{f.label}</dt>
             <dd>{f.value}</dd>
           </div>

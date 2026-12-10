@@ -93,9 +93,15 @@ export const CARD_FONT_FAMILY =
   "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, " +
   "'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji'";
 
-/** Fonte CSS do card: `font(900, 96)` → "900 96px system-ui, …". */
+/** Títulos e números grandes usam a mesma fonte dos títulos do site (`--font-display`). */
+export const CARD_DISPLAY_FONT_FAMILY = `'Bricolage Grotesque Variable', ${CARD_FONT_FAMILY}`;
+
+/** A partir deste tamanho o texto é destaque e usa a fonte de títulos. */
+const DISPLAY_MIN_SIZE = 56;
+
+/** Fonte CSS do card: `cardFont(700, 36)` → "700 36px system-ui, …"; textos grandes ganham a de títulos. */
 export function cardFont(weight: number, size: number): string {
-  return `${weight} ${size}px ${CARD_FONT_FAMILY}`;
+  return `${weight} ${size}px ${size >= DISPLAY_MIN_SIZE ? CARD_DISPLAY_FONT_FAMILY : CARD_FONT_FAMILY}`;
 }
 
 /**

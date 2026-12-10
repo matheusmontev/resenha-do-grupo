@@ -15,7 +15,7 @@ const FAQ_ITEMS: readonly { q: string; a: string }[] = [
   },
   {
     q: 'Dá para mandar direto do WhatsApp, sem baixar o arquivo?',
-    a: 'Ainda não. Receber o arquivo pelo botão “Compartilhar” do Android exigiria que ele passasse pela internet em algumas situações, e aqui a conversa não sai do aparelho. Exporte, salve o arquivo e escolha-o no Estúdio: dá na mesma e leva segundos.',
+    a: 'Ainda não. Receber o arquivo pelo botão “Compartilhar” do Android exigiria que ele passasse pela internet em algumas situações, e aqui a conversa não sai do aparelho. Exporte, salve o arquivo e escolha-o em “Criar resenha”: dá na mesma e leva segundos.',
   },
   {
     q: 'O que vai no link da resenha?',
@@ -48,7 +48,7 @@ export function FaqPage() {
   return (
     <InfoPage
       title="Perguntas frequentes"
-      lead="Tudo o que costumam perguntar antes de jogar a conversa do grupo no Estúdio."
+      lead="Tudo o que costumam perguntar antes de jogar a conversa do grupo aqui."
     >
       <div className="faq">
         {FAQ_ITEMS.map((item) => (

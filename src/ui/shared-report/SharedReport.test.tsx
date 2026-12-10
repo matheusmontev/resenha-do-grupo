@@ -69,7 +69,7 @@ describe('/r#… — resenha recebida por link', () => {
     // Sem nuvem de palavras: o link não leva `topWords` (D1).
     expect(screen.queryByRole('heading', { name: 'Palavras mais usadas' })).not.toBeInTheDocument();
     expect(screen.queryByRole('list', { name: /Palavras mais usadas/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Montar minha resenha' })).toHaveAttribute('href', '/estudio');
+    expect(screen.getByRole('link', { name: 'Criar minha resenha' })).toHaveAttribute('href', '/estudio');
     // O # continua no endereço (não é apagado nem reescrito).
     expect(window.location.hash).toBe(`#${hash}`);
     expectHashNotLogged(hash);
@@ -91,7 +91,7 @@ describe('/r#… — resenha recebida por link', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(message);
     await waitFor(() => expect(document.title).toBe('Link não abriu · Resenha do Grupo'));
     const main = within(screen.getByRole('main'));
-    expect(main.getByRole('link', { name: /Estúdio/ })).toHaveAttribute('href', '/estudio');
+    expect(main.getByRole('link', { name: 'Criar uma resenha' })).toHaveAttribute('href', '/estudio');
     expectHashNotLogged(path.slice(2));
   });
 
@@ -116,7 +116,7 @@ describe('/r#… — resenha recebida por link', () => {
   it('o link de erro leva ao Estúdio', async () => {
     renderAt('/r#quebrado');
     await screen.findByRole('heading', { level: 1, name: 'Este link não abriu' });
-    fireEvent.click(within(screen.getByRole('main')).getByRole('link', { name: /Estúdio/ }));
+    fireEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Criar uma resenha' }));
     expect(window.location.pathname).toBe('/estudio');
   });
 });

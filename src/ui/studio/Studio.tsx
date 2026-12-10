@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import type { ProcessingStage } from '../../worker/protocol.ts';
 import { STAGE_LABELS } from './stageLabels.ts';
 import { Dropzone } from './Dropzone.tsx';
-import { ExportGuide } from './ExportGuide.tsx';
+import { EXPORT_GUIDE_HEADING_ID, ExportGuide } from './ExportGuide.tsx';
 import './studio.css';
 
 /** Estado visual do Estúdio. Quem controla é o componente pai (na Tarefa 6, o worker). */
@@ -30,6 +30,13 @@ export interface StudioProps {
   onRetry: () => void;
   /** Conteúdo extra abaixo da área de envio (ex.: avisos). */
   children?: ReactNode;
+}
+
+/** Leva ao guia de exportação, sem mexer no `#` da URL, e põe o foco no título dele. */
+function goToGuide() {
+  const heading = document.getElementById(EXPORT_GUIDE_HEADING_ID);
+  heading?.scrollIntoView?.({ block: 'start' });
+  heading?.focus({ preventScroll: true });
 }
 
 /** Legenda estimada pelo percentual (só quando a etapa não é informada). */
@@ -78,14 +85,21 @@ export function Studio({
   return (
     <div className="studio">
       <header className="studio-intro">
-        <h1>Estúdio</h1>
+        <h1>Criar resenha</h1>
         <p>
-          Entregue o arquivo exportado do WhatsApp e a resenha fica pronta aqui mesmo. A conversa é lida no
-          seu aparelho e não vai para lugar nenhum.
+          Escolha o arquivo exportado do WhatsApp e a resenha fica pronta aqui mesmo. A conversa é lida no seu
+          aparelho e não vai para lugar nenhum.
         </p>
       </header>
 
-      {status === 'idle' && <Dropzone onFile={onFile} inputRef={inputRef} />}
+      {status === 'idle' && (
+        <div className="studio-pick">
+          <Dropzone onFile={onFile} inputRef={inputRef} />
+          <button type="button" className="btn btn-quiet dropzone-guide-link" onClick={goToGuide}>
+            Ainda não tem o arquivo? Veja como exportar
+          </button>
+        </div>
+      )}
 
       {status === 'processing' && (
         <div
@@ -140,6 +154,8 @@ export function Studio({
 
       {children}
 
+      <ExportGuide />
+
       <ul className="studio-promises" aria-label="Garantias">
         <li>
           <span aria-hidden="true">🔒</span> Nada é enviado: sem servidor, sem cadastro.
@@ -151,8 +167,6 @@ export function Studio({
           <span aria-hidden="true">👥</span> Funciona com grupo e com conversa a dois.
         </li>
       </ul>
-
-      <ExportGuide />
     </div>
   );
 }

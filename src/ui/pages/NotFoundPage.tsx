@@ -17,7 +17,7 @@ export function NotFoundPage() {
           Voltar para o início
         </Link>
         <Link to="/estudio" className="btn">
-          Ir para o Estúdio
+          Criar resenha
         </Link>
       </div>
     </section>

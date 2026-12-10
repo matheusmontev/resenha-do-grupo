@@ -8,8 +8,8 @@ const STEPS = [
     text: 'No WhatsApp, abra o grupo ou a conversa, toque em “Exportar conversa” e escolha “Sem mídia”.',
   },
   {
-    title: 'Entregue o arquivo no Estúdio',
-    text: 'Solte o .txt ou o .zip aqui no site. A leitura acontece no próprio navegador, em segundos.',
+    title: 'Escolha o arquivo aqui',
+    text: 'Toque em “Criar resenha” e escolha o .txt ou o .zip. A leitura acontece no próprio navegador, em segundos.',
   },
   {
     title: 'Veja a resenha e espalhe',
@@ -48,15 +48,15 @@ export function HomePage() {
       <section className="hero" aria-labelledby="hero-title">
         <div className="hero-copy">
           <h1 id="hero-title" className="hero-title">
-            Resenha do Grupo
+            Sua conversa do WhatsApp vira retrospectiva
           </h1>
           <p className="hero-tagline">
-            Quem mais fala, quem some, quem manda áudio de 5 minutos. A conversa do WhatsApp vira
-            retrospectiva, com pódio, gráficos, troféus e um perfil para cada pessoa.
+            Quem mais fala, quem some, quem manda áudio de 5 minutos: pódio, troféus e um perfil para cada
+            pessoa.
           </p>
           <div className="hero-actions">
             <Link to="/estudio" className="btn btn-primary btn-big">
-              Montar minha resenha
+              Criar minha resenha
             </Link>
             <Link to="/exemplo" className="btn">
               Ver um exemplo
@@ -105,7 +105,7 @@ export function HomePage() {
         </ol>
         <div className="how-actions">
           <Link to="/estudio" className="btn btn-accent">
-            Ir para o Estúdio
+            Criar resenha
           </Link>
           <Link to="/exemplo/dupla" className="btn btn-quiet">
             Ver o exemplo de conversa a dois

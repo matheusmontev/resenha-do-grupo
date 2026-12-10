@@ -344,9 +344,16 @@
 }
 
 .story-actions .btn {
+  /* Os dois botões dividem o espaço entre as setas, que ficam sempre uma em cada ponta. */
+  flex: 1 1 0;
+  min-width: 5.5rem;
   min-height: 2.75rem;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2);
   font-size: var(--text-sm);
+}
+
+.story-actions .story-icon-btn {
+  flex: none;
 }
 
 .story-status {
@@ -361,5 +368,11 @@
 .story-launch {
   display: flex;
   justify-content: center;
-  margin: var(--space-6) 0;
+}
+
+/* Telas de 320 px: "Compartilhar" precisa caber dentro do botão. */
+@media (max-width: 22rem) {
+  .story-actions .btn {
+    font-size: var(--text-xs);
+  }
 }

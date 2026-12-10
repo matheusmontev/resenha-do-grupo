@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App.tsx';
 import { ErrorBoundary } from './ErrorBoundary.tsx';
@@ -39,7 +39,8 @@ describe('ErrorBoundary (item 1)', () => {
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     window.history.replaceState(null, '', '/');
     render(<App />);
-    fireEvent.click(screen.getByRole('link', { name: 'Estúdio' }));
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Estúdio');
+    const nav = screen.getByRole('navigation', { name: 'Principal' });
+    fireEvent.click(within(nav).getByRole('link', { name: 'Criar resenha' }));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Criar resenha');
   });
 });

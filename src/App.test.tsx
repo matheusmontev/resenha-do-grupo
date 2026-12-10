@@ -38,11 +38,11 @@ describe('roteador', () => {
 describe('App', () => {
   it('página inicial: o que é, privacidade, passos, FAQ e chamadas', () => {
     renderAt('/');
-    expect(h1()).toHaveTextContent('Resenha do Grupo');
+    expect(h1()).toHaveTextContent('Sua conversa do WhatsApp vira retrospectiva');
     expect(screen.getByRole('heading', { name: 'A conversa não sai do seu aparelho' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Como funciona' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Perguntas rápidas' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Montar minha resenha' })).toHaveAttribute('href', '/estudio');
+    expect(screen.getByRole('link', { name: 'Criar minha resenha' })).toHaveAttribute('href', '/estudio');
     expect(screen.getByRole('link', { name: 'Ver um exemplo' })).toHaveAttribute('href', '/exemplo');
     expect(document.title).toBe('Resenha do Grupo');
   });
@@ -52,7 +52,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Ver um exemplo' }));
     expect(window.location.pathname).toBe('/exemplo');
     expect(h1()).toHaveTextContent('Churrasco de Domingo');
-    expect(screen.getByText(/Exemplo com dados inventados/)).toBeInTheDocument();
+    expect(screen.getByText(/pessoas e números inventados/)).toBeInTheDocument();
     expect(document.activeElement).toBe(screen.getByRole('main'));
     expect(document.title).toBe('Exemplo de grupo · Resenha do Grupo');
 
@@ -85,15 +85,15 @@ describe('App', () => {
 
   it('/estudio/ (com barra final) abre o Estúdio', () => {
     renderAt('/estudio/');
-    expect(h1()).toHaveTextContent('Estúdio');
-    expect(screen.getByRole('tablist', { name: 'Celular' })).toBeInTheDocument();
+    expect(h1()).toHaveTextContent('Criar resenha');
+    expect(screen.getByRole('group', { name: 'Qual é o seu celular?' })).toBeInTheDocument();
   });
 
   it('rota desconhecida mostra o 404 com caminho de volta', () => {
     renderAt('/nao-existe');
     expect(h1()).toHaveTextContent('Essa página saiu do grupo');
     fireEvent.click(screen.getByRole('link', { name: 'Voltar para o início' }));
-    expect(h1()).toHaveTextContent('Resenha do Grupo');
+    expect(h1()).toHaveTextContent('Sua conversa do WhatsApp vira retrospectiva');
   });
 
   it('o # não muda a rota (base para /r#… da Tarefa 8)', () => {

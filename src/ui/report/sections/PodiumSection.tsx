@@ -26,7 +26,9 @@ export function PodiumSection({ report }: { report: Report }) {
                 {place.medal}
               </span>
               <span className="sr-only">{place.label}: </span>
-              <span className="podium-name">{p.name}</span>
+              <span className="podium-name" title={p.name}>
+                {p.name}
+              </span>
               <span className="podium-count">{plural(p.messages, 'mensagem', 'mensagens')}</span>
               <span className="podium-share">
                 {formatPercent(share(p.messages, totals.messages))} do total
