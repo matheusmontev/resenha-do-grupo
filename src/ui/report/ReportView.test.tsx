@@ -81,6 +81,7 @@ describe('ReportView: grupo', () => {
   it('cada perfil mostra arquétipo e troféus', () => {
     render(<ReportView report={reportGrupo} />);
     const profiles = section('perfis')!;
+    fireEvent.click(within(profiles).getByRole('button', { name: /Ver todos os perfis/ }));
     expect(within(profiles).getAllByRole('heading', { level: 3 })).toHaveLength(reportGrupo.profiles.length);
     expect(within(profiles).getByText('Motor da Resenha')).toBeInTheDocument();
     expect(within(profiles).getByRole('list', { name: 'Troféus de Ana Clara Ribeiro' })).toBeInTheDocument();
@@ -220,7 +221,7 @@ describe('ReportView: casos de borda', () => {
     expect(within(all).getAllByRole('listitem')).toHaveLength(50);
 
     const profiles = section('perfis')!;
-    expect(within(profiles).getAllByRole('heading', { level: 3 })).toHaveLength(12);
+    expect(within(profiles).getAllByRole('heading', { level: 3 })).toHaveLength(6);
     const more = within(profiles).getByRole('button', { name: 'Ver todos os perfis (50)' });
     expect(more).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(more);

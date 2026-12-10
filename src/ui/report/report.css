@@ -16,6 +16,27 @@
   box-shadow: var(--shadow-sticker);
 }
 
+.report [data-section] {
+  /* O sumário fixo no topo não cobre o título de quem chega pelo sumário ou pelo teclado. */
+  scroll-margin-top: 4.5rem;
+}
+
+/*
+ * Ênfase reservada: capa, pódio, frente a frente e troféus são "figurinha" (borda grossa e sombra dura).
+ * As seções de leitura ficam numa superfície mais calma, para não competirem entre si.
+ */
+.rsec:is(
+  [data-section='ritmo'],
+  [data-section='conteudo'],
+  [data-section='interacao'],
+  [data-section='marcos'],
+  [data-section='perfis']
+) {
+  border-width: 2px;
+  border-color: var(--color-border);
+  box-shadow: none;
+}
+
 .rsec-header h2 {
   margin: 0;
   font-size: var(--text-3xl);
@@ -228,16 +249,25 @@
 
 .cover-facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
   gap: var(--space-3);
   margin: var(--space-4) 0 0;
+}
+
+/* Tablet: 3 colunas largas, em vez de 4 ou 5 estreitas demais para os números. */
+@media (min-width: 40rem) and (max-width: 64rem) {
+  .cover-facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .cover-fact {
   display: flex;
   flex-direction: column-reverse;
-  padding: var(--space-3) var(--space-4);
+  min-width: 0;
+  padding: var(--space-3);
   border: 2px solid rgb(255 255 255 / 0.5);
+  container-type: inline-size;
   border-radius: var(--radius-md);
   background: rgb(0 0 0 / 0.18);
 }
@@ -248,19 +278,60 @@
 
 .cover-fact dd {
   margin: 0;
-  font-size: clamp(var(--text-xl), 5vw, var(--text-2xl));
+  /* Número nunca quebra no meio: se não couber, encolhe até caber na célula (`--chars` vem do componente). */
+  font-size: min(clamp(var(--text-xl), 5vw, var(--text-2xl)), calc(170cqi / var(--chars, 6)));
   font-weight: var(--weight-black);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-/* Sumário */
+/* Sumário: fica preso no topo enquanto a pessoa rola o relatório e marca a seção atual. */
+.report-toc {
+  min-width: 0;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  margin-inline: calc(-1 * var(--gutter));
+  padding: calc(var(--space-2) + env(safe-area-inset-top, 0px)) var(--gutter) var(--space-2);
+  background: var(--color-bg);
+  box-shadow: 0 1px 0 var(--color-border);
+}
+
 .report-toc ul {
   display: flex;
-  flex-wrap: wrap;
   gap: var(--space-2);
   margin: 0;
-  padding: 0;
+  padding: 2px 0 4px;
   list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.report-toc ul::-webkit-scrollbar {
+  display: none;
+}
+
+.report-toc li {
+  flex: none;
+}
+
+.report-toc .chip-button {
+  white-space: nowrap;
+}
+
+.report-toc .chip-button[aria-current='true'] {
+  background: var(--color-primary);
+  border-color: var(--color-edge);
+  color: var(--color-on-primary);
+}
+
+/* Telas largas: os botões cabem numa linha só e quebram se preciso, sem faixa rolável. */
+@media (min-width: 48rem) {
+  .report-toc ul {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
 }
 
 /* Pódio */
@@ -954,4 +1025,40 @@
 /* Palavra favorita comprida quebra com hífen, não em qualquer letra. */
 .profile-highlight dd {
   hyphens: auto;
+}
+
+.trophies-toggle {
+  color: inherit;
+}
+
+.profile-finder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  font-weight: var(--weight-bold);
+}
+
+.profile-finder select {
+  min-height: 2.75rem;
+  max-width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--color-edge);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: max(1rem, 16px);
+}
+
+.profile-name:focus {
+  outline: none;
+}
+
+.profile-name:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.profile {
+  scroll-margin-top: 4.5rem;
 }

@@ -368,7 +368,6 @@
 .story-launch {
   display: flex;
   justify-content: center;
-  margin: var(--space-6) 0;
 }
 
 /* Telas de 320 px: "Compartilhar" precisa caber dentro do botão. */

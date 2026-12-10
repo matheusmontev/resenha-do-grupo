@@ -7,6 +7,7 @@ import { TrophiesSection } from './sections/TrophiesSection.tsx';
 describe('botões de PDF dos insights', () => {
   it('há um "Baixar PDF" por troféu e um para todos', () => {
     render(<TrophiesSection report={reportGrupo} />);
+    fireEvent.click(screen.getByRole('button', { name: /Ver todos os troféus/ }));
     expect(screen.getAllByRole('button', { name: /Baixar PDF/ })).toHaveLength(reportGrupo.trophies.length);
     expect(screen.getByRole('button', { name: 'Baixar todos os insights (PDF)' })).toBeInTheDocument();
   });

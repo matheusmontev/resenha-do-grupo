@@ -50,7 +50,7 @@ export function CoverSection({ report }: { report: Report }) {
       </p>
       <dl className="cover-facts">
         {facts.map((f) => (
-          <div key={f.label} className="cover-fact">
+          <div key={f.label} className="cover-fact" style={{ '--chars': f.value.length } as CSSProperties}>
             <dt>{f.label}</dt>
             <dd>{f.value}</dd>
           </div>

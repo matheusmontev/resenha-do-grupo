@@ -29,11 +29,11 @@ export function ReportPage({ report, warnings = [] }: ReportPageProps) {
         <h1 id="report-missing-title">Nenhuma resenha aberta</h1>
         <p>
           A resenha fica só na memória deste aparelho, então some quando a página recarrega ou o endereço é
-          aberto direto. Entregue a conversa de novo no Estúdio: leva poucos segundos.
+          aberto direto. Escolha a conversa de novo: leva poucos segundos.
         </p>
         <div className="not-found-actions">
           <Link to="/estudio" className="btn btn-primary">
-            Ir para o Estúdio
+            Criar resenha
           </Link>
           <Link to="/exemplo" className="btn">
             Ver um exemplo
@@ -57,20 +57,25 @@ export function ReportPage({ report, warnings = [] }: ReportPageProps) {
           </ul>
           <p>
             A resenha foi montada mesmo assim. Se algum número parecer estranho, exporte a conversa de novo
-            pelo WhatsApp (Mais opções → Exportar conversa → Sem mídia) e entregue o arquivo novo no Estúdio.
+            pelo WhatsApp (Mais opções → Exportar conversa → Sem mídia) e escolha o arquivo novo em “Criar
+            resenha”.
           </p>
         </aside>
       )}
-      <div className="story-launch">
-        <StoryButton report={report} />
-      </div>
-      <ReportView report={report} />
+      <ReportView
+        report={report}
+        afterCover={
+          <div className="story-launch">
+            <StoryButton report={report} />
+          </div>
+        }
+      />
       <ShareLink report={report} />
       <section className="example-cta sticker" aria-labelledby="report-again-title">
         <h2 id="report-again-title">Mais uma rodada?</h2>
         <p>Dá para montar a resenha de outra conversa. Esta aqui some quando a página recarrega.</p>
         <Link to="/estudio" className="btn btn-primary btn-big">
-          Montar outra resenha
+          Criar outra resenha
         </Link>
       </section>
     </div>
