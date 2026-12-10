@@ -1,5 +1,6 @@
 .studio {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: clamp(var(--space-6), 4vw, var(--space-8));
   max-width: 44rem;
   margin: 0 auto;
@@ -7,6 +8,7 @@
 
 .studio-pick {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
 
@@ -42,7 +44,7 @@
   display: grid;
   justify-items: center;
   gap: var(--space-2);
-  padding: var(--space-12) var(--space-6);
+  padding: var(--space-12) clamp(var(--space-3), 4vw, var(--space-6));
   border: var(--edge-width) dashed var(--color-edge);
   border-radius: var(--radius-lg);
   background:
@@ -98,7 +100,9 @@
 .dropzone-action {
   display: inline-block;
   margin-top: var(--space-1);
-  padding: var(--space-3) var(--space-6);
+  max-width: 100%;
+  padding: var(--space-3) min(var(--space-6), 6vw);
+  overflow-wrap: anywhere;
   font-family: var(--font-display);
   font-size: var(--text-lg);
   border: var(--edge-width) solid var(--color-edge);
@@ -227,6 +231,8 @@
 
 .guide-tabs {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: var(--space-1);
   padding: var(--space-1);
   border: var(--edge-width) solid var(--color-edge);
@@ -236,7 +242,7 @@
 
 .guide-tab {
   min-height: 2.75rem;
-  min-width: 6.5rem;
+  min-width: min(6.5rem, 100%);
   padding: var(--space-2) var(--space-4);
   border: 0;
   border-radius: var(--radius-full);

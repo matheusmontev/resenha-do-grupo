@@ -192,6 +192,8 @@ h4 {
   font-family: var(--font-display);
   line-height: 1.1;
   text-wrap: balance;
+  /* Texto ampliado (200%) num celular: palavra comprida quebra em vez de alargar a página. */
+  overflow-wrap: anywhere;
 }
 
 /* Números grandes e nomes em destaque falam com a mesma voz dos títulos. */
@@ -261,11 +263,13 @@ summary {
 /* Botões e links com cara de botão */
 .btn {
   display: inline-flex;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
   min-height: 3rem;
-  padding: var(--space-3) var(--space-6);
+  padding: var(--space-3) min(var(--space-6), 6vw);
   border: var(--edge-width) solid var(--color-edge);
   border-radius: var(--radius-full);
   background: var(--color-surface);

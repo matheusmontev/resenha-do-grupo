@@ -76,7 +76,7 @@ export interface ReportViewProps {
 }
 
 /**
- * Seção que está na faixa de leitura da tela (logo abaixo do sumário fixo), para o sumário marcar onde a
+ * Seção que cruza a linha de leitura (a cerca de 1/3 da altura da tela), para o sumário marcar onde a
  * pessoa está. Sem `IntersectionObserver` (navegador antigo, testes), nada fica marcado.
  */
 function useCurrentSection(ids: readonly SectionId[]): SectionId | null {
@@ -95,7 +95,7 @@ function useCurrentSection(ids: readonly SectionId[]): SectionId | null {
         // A primeira, na ordem do relatório, entre as que cruzam a faixa.
         setCurrent((key.split(' ').find((id) => visible.has(id as SectionId)) as SectionId | null) ?? null);
       },
-      { rootMargin: '-20% 0px -70% 0px' },
+      { rootMargin: '-35% 0px -64% 0px' },
     );
     for (const id of key.split(' ')) {
       const el = document.querySelector(`[data-section="${id}"]`);

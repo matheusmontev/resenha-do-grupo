@@ -1,6 +1,6 @@
 .btn-big {
   min-height: 3.5rem;
-  padding-inline: var(--space-8);
+  padding-inline: min(var(--space-8), 7vw);
   font-size: var(--text-lg);
 }
 
